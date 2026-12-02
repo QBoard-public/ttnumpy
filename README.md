@@ -29,7 +29,9 @@ GitVerse names `master`.
   `zeros`, `eye`, `rand` and `canonical_tt`.
 - **Arithmetic.** Addition, element-wise and scalar multiplication,
   matrix-by-vector and matrix-by-matrix products, transposition and
-  conjugation, each with optional rounding.
+  conjugation, each with optional rounding. `kron` gives the Kronecker
+  product of two trains, `diag` the diagonal TTM of a TT or the diagonal of
+  a TTM.
 - **Quantization.** Conversion between TT and quantized tensor train (QTT)
   form, which turns a grid of $2^n$ points into $n$ cores of mode size 2.
 - **Linear solvers.** ALS, MALS and AMEn for $Ax = b$ in TT format, sharing
@@ -37,7 +39,8 @@ GitVerse names `master`.
 - **Tensor cross interpolation.** `tci` builds a tensor train from a function
   of indices, evaluating only a small part of the tensor. `add_global_pivots`
   adds configurations the interpolation must cover. `recompress` lowers its
-  ranks.
+  ranks. `find_max_abs` finds an entry of large modulus in a tensor train
+  from its TCI form.
 
 ## Installation
 
@@ -163,9 +166,10 @@ tests/              the test suite
 docs/               Sphinx sources
 ```
 
-`ttnumpy.tensor_train` contains the `TensorTrain` container, the constructors
-`tt_svd`, `ones`, `zeros`, `eye`, `rand` and `canonical_tt`, and the
-normalization, truncation, arithmetic and quantization methods.
+`ttnumpy.tensor_train` contains the `TensorTrain` container with its
+normalization, truncation, arithmetic and quantization methods, the
+constructors `tt_svd`, `ones`, `zeros`, `eye`, `rand` and `canonical_tt`
+and the functions `kron` and `diag`.
 
 `ttnumpy.solvers` contains the iterative solvers: one module per method
 (`als`, `mals`, `amen`) over a shared `common` module holding the
@@ -173,8 +177,8 @@ environments, the local solves and the stopping machinery. All three are
 re-exported from the top level, so `tt.mals(...)` reaches them directly.
 
 `ttnumpy.interpolation` contains tensor cross interpolation: `tci`,
-`add_global_pivots`, `recompress`, `TensorCI`, `TCIInfo` and `BlackBox`, all
-re-exported from the top level.
+`add_global_pivots`, `recompress`, `find_max_abs`, `TensorCI`, `TCIInfo` and
+`BlackBox`, all re-exported from the top level.
 
 `ttnumpy.utils` contains lower-level helpers for tensor norms,
 orthonormalization and SVD-based truncation.

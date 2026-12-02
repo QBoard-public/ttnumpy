@@ -50,7 +50,8 @@ Interpolation internals
 Tensor cross interpolation is implemented in the ``ttnumpy.interpolation``
 package. Its entry points, :func:`~ttnumpy.tci`,
 :func:`~ttnumpy.add_global_pivots`, :func:`~ttnumpy.recompress`,
-:class:`~ttnumpy.TensorCI`, :class:`~ttnumpy.TCIInfo` and
+:func:`~ttnumpy.find_max_abs`, :class:`~ttnumpy.TensorCI`,
+:class:`~ttnumpy.TCIInfo` and
 :class:`~ttnumpy.BlackBox`, are re-exported from ``ttnumpy`` above. The
 modules below hold the rest: the sampler in ``black_box``, the pivot lists
 of the TCI form in ``tci_form``, the updates and sweeps in ``sweeps`` and

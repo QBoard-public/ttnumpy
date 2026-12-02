@@ -845,6 +845,33 @@ source, TT-SVD, arithmetic or a solver: :func:`~ttnumpy.recompress`, for
 instance, lowers their ranks with a threshold on entries rather than on the
 Frobenius norm.
 
+Largest entry of a tensor train
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:func:`~ttnumpy.find_max_abs` brings a train into TCI form as above. For
+every site it then computes the entries with that site free and the other
+sites at the pivots of its two bonds. Of these entries and the one sampled in
+the backward half-sweep, it returns the entry of largest modulus with its
+index. A time step set by the largest speed, or a penalty set by the largest
+diagonal entry of an operator (``tt.diag`` first), takes this value.
+
+.. code-block:: python
+
+   import numpy as np
+
+   grid = (np.arange(1024) + 0.5) / 1024
+   bump = np.exp(-((grid - 0.3) ** 2) / 0.01) - 0.2
+   x = tt.tt_svd(bump.reshape([2] * 10), error=1e-12)
+
+   value, index = tt.find_max_abs(x)
+   print(round(value, 6), index)        # 0.799991 [0, 1, 0, 0, 1, 1, 0, 0, 1, 1]
+   print(round(np.abs(bump).max(), 6))  # 0.799991, at grid point 307
+
+The value is an entry of the train, so its modulus is a lower bound for the
+largest modulus. The Frobenius norm is an upper bound, at most the square
+root of the number of entries times the largest modulus: 9.8 against 0.8
+here.
+
 .. _tci-cost:
 
 Accuracy and cost

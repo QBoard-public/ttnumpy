@@ -23,6 +23,8 @@ paper's ``T_{s+1}``, and ``P_b`` is its ``P_b``.
 
 :meth:`TensorCI.from_tensor_train <ttnumpy.TensorCI.from_tensor_train>` brings
 any tensor train into this form without sampling it.
+:func:`find_max_abs <ttnumpy.find_max_abs>` reads the entries on the crosses of
+that form for one of largest modulus.
 
 Reference:
     Y. Núñez Fernández et al., Learning tensor networks with tensor cross
@@ -407,6 +409,17 @@ def _nested_pivots(
     return PivotLists(bonds)
 
 
+def _pivots_of_cores(cores: Sequence[np.ndarray]) -> Tuple[PivotLists, MultiIndex]:
+    """Pivots of :meth:`TensorCI.from_tensor_train` and the entry it samples.
+
+    Raises:
+        ValueError: If the tensor of the train is zero.
+    """
+    prefixes, left = _spanning_prefixes(cores)
+    suffixes, right, largest = _nested_suffixes(cores, prefixes, left)
+    return _nested_pivots(cores, suffixes, right), largest
+
+
 class TensorCI:
     """A tensor in TCI form: pivot lists over a sampled tensor.
 
@@ -514,11 +527,86 @@ class TensorCI:
         """
         box = tt_as_black_box(train)
         cores = [core[:, :, 0, :] for core in train.cores]
-        prefixes, left = _spanning_prefixes(cores)
-        suffixes, right, largest = _nested_suffixes(cores, prefixes, left)
-        pivots = _nested_pivots(cores, suffixes, right)
+        pivots, largest = _pivots_of_cores(cores)
         box(largest)
         return cls(box, [core.shape[1] for core in cores], pivots)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(dims={self._dims}, ranks={self._pivots.ranks})"
+
+
+def _prefix_products(
+    cores: Sequence[np.ndarray], prefixes: Sequence[MultiIndex]
+) -> np.ndarray:
+    """Products of ``cores`` at each prefix, one row per prefix."""
+    sites = np.array(prefixes, dtype=int).reshape(len(prefixes), len(cores))
+    products = np.ones((len(prefixes), 1, 1))
+    for site, core in enumerate(cores):
+        products = products @ core[:, sites[:, site], :].transpose(1, 0, 2)
+    return products[:, 0, :]
+
+
+def _suffix_products(
+    cores: Sequence[np.ndarray], suffixes: Sequence[MultiIndex]
+) -> np.ndarray:
+    """Products of ``cores`` at each suffix, one column per suffix."""
+    sites = np.array(suffixes, dtype=int).reshape(len(suffixes), len(cores))
+    products = np.ones((len(suffixes), 1, 1))
+    for site in range(len(cores) - 1, -1, -1):
+        products = cores[site][:, sites[:, site], :].transpose(1, 0, 2) @ products
+    return products[:, :, 0].T
+
+
+def find_max_abs(train: tensor_train.TensorTrain) -> Tuple[complex, List[int]]:
+    """Entry of largest modulus among those on the crosses of a tensor train.
+
+    The crosses are those of ``TensorCI.from_tensor_train(train)``: for each
+    site, the entries with that site free and the other sites at the pivots
+    of its two bonds. They hold the pivots of every bond. The entry that
+    ``from_tensor_train`` samples is a candidate as well, so the modulus of
+    the result is at least ``TensorCI.from_tensor_train(train).box.max_modulus``.
+    Entries are computed from the cores.
+
+    The value is an entry of ``train``, so its modulus is a lower bound for
+    the largest modulus of ``train``.
+
+    Args:
+        train: Tensor train in TT format.
+
+    Raises:
+        WrongTTType: If ``train`` is in tensor train matrix format.
+
+    Returns:
+        tuple: The entry and its index, one position per site. For a zero
+        train, the entry at index ``[0, ..., 0]``.
+    """
+    if train.is_ttm():
+        raise tensor_train.WrongTTType(
+            "find_max_abs takes a tensor train, not a tensor train matrix."
+        )
+    cores = [core[:, :, 0, :] for core in train.cores]
+    try:
+        pivots, largest = _pivots_of_cores(cores)
+    except ValueError:
+        # raised only for a zero train
+        index = [0] * train.n_cores
+        return train.get_element(index), index
+    best_index = list(largest)
+    best = train.get_element(best_index)
+    for site, core in enumerate(cores):
+        rows, columns = pivots.left(site), pivots.right(site + 1)
+        left = _prefix_products(cores[:site], rows)
+        right = _suffix_products(cores[site + 1 :], columns)
+        values = (left @ core.reshape(core.shape[0], -1)).reshape(
+            -1, core.shape[2]
+        ) @ right
+        values = values.reshape(len(rows), core.shape[1], len(columns))
+        position = np.unravel_index(np.argmax(np.abs(values)), values.shape)
+        if abs(values[position]) > abs(best):
+            best = values[position].item()
+            best_index = (
+                list(rows[position[0]])
+                + [int(position[1])]
+                + list(columns[position[2]])
+            )
+    return best, best_index

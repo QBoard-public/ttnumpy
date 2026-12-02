@@ -45,11 +45,6 @@ def laplacian_1d(n_bits, h):
     return tt.TensorTrain([first] + [middle] * (n_bits - 2) + [last])
 
 
-def kron(a, b):
-    """Kronecker product of two trains: the cores of a followed by those of b."""
-    return tt.TensorTrain(a.cores + b.cores)
-
-
 def poisson(n_bits):
     """Operator, right-hand side, exact solution and closed-form error."""
     size = 2**n_bits
@@ -57,9 +52,9 @@ def poisson(n_bits):
     x = h * np.arange(1, size + 1)
     laplacian = laplacian_1d(n_bits, h)
     identity = tt.TensorTrain([I.reshape((1, 2, 2, 1))] * n_bits)
-    A = kron(laplacian, identity) + kron(identity, laplacian)
+    A = tt.kron(laplacian, identity) + tt.kron(identity, laplacian)
     sine = tt.tt_svd(np.sin(np.pi * x).reshape([2] * n_bits), error=1e-14)
-    exact = kron(sine, sine)
+    exact = tt.kron(sine, sine)
     # sin(pi x) sin(pi y) is an eigenvector of A with this eigenvalue
     eigenvalue = 8 / h**2 * np.sin(np.pi * h / 2) ** 2
     return A, exact * (2 * np.pi**2), exact, abs(2 * np.pi**2 / eigenvalue - 1)

@@ -2003,3 +2003,136 @@ class TestTTConjugateTranspose(unittest.TestCase):
 
         self.assertIsNot(result, ttm)
         npt.assert_array_equal(np.asarray(ttm.get_full_tensor()), before)
+
+
+class TestTTKron(unittest.TestCase):
+    """``kron`` follows ``np.kron`` of the matricized factors."""
+
+    def test_matches_np_kron(self):
+        real = tensor_train.rand([3, 2], ranks=2, seed=40)
+        imag = tensor_train.rand([3, 2], ranks=2, seed=41)
+        vector = tensor_train.rand([2, 3, 4], ranks=3, seed=42)
+        operator = tensor_train.rand([(2, 3), (3, 2)], ranks=2, seed=43)
+        cases = {
+            "TT and TT": (vector, tensor_train.rand([4, 2], ranks=2, seed=44)),
+            "TTM and TTM": (
+                operator,
+                tensor_train.rand([(2, 2), (1, 3), (2, 1)], ranks=3, seed=45),
+            ),
+            "complex TT and TT": (
+                tensor_train.TensorTrain(
+                    [r + 1j * i for r, i in zip(real.cores, imag.cores)]
+                ),
+                vector,
+            ),
+        }
+        for name, (a, b) in cases.items():
+            with self.subTest(name):
+                result = tensor_train.kron(a, b)
+
+                self.assertEqual(result.tt_type, a.tt_type)
+                self.assertEqual(result.bonds, a.bonds + b.bonds[1:])
+                npt.assert_allclose(
+                    result.matricize(),
+                    np.kron(a.matricize(), b.matricize()),
+                    rtol=1e-13,
+                )
+
+    def test_a_tt_with_a_ttm_counts_as_one_column(self):
+        vector = tensor_train.rand([2, 3], ranks=2, seed=46)
+        operator = tensor_train.rand([(2, 3), (3, 2)], ranks=2, seed=47)
+        column = vector.matricize()[:, None]
+        cases = {
+            "TT and TTM": (vector, operator, np.kron(column, operator.matricize())),
+            "TTM and TT": (operator, vector, np.kron(operator.matricize(), column)),
+        }
+        for name, (a, b, expected) in cases.items():
+            with self.subTest(name):
+                result = tensor_train.kron(a, b)
+
+                self.assertTrue(result.is_ttm())
+                npt.assert_allclose(result.matricize(), expected, rtol=1e-13)
+
+    def test_cores_are_copies(self):
+        a = tensor_train.rand([2, 3], ranks=2, seed=48)
+        b = tensor_train.rand([3, 2], ranks=2, seed=49)
+        expected = np.kron(a.matricize(), b.matricize())
+
+        result = tensor_train.kron(a, b)
+        for core in result.cores:
+            core[...] = 0.0
+
+        npt.assert_allclose(np.kron(a.matricize(), b.matricize()), expected)
+
+    def test_rejects_a_factor_that_is_not_a_tensor_train(self):
+        train = tensor_train.rand([2, 3], ranks=2, seed=50)
+        for a, b in ((train, np.ones(6)), (2.0, train)):
+            with self.subTest(a=type(a).__name__, b=type(b).__name__):
+                with self.assertRaises(TypeError):
+                    tensor_train.kron(a, b)
+
+
+class TestTTDiag(unittest.TestCase):
+    """``diag`` follows ``np.diag`` of the matricized train, in both directions."""
+
+    @staticmethod
+    def _complex(train):
+        imag = tensor_train.rand(
+            list(zip(train.row_modes, train.col_modes)), ranks=train.bonds, seed=60
+        )
+        return tensor_train.TensorTrain(
+            [r + 1j * i for r, i in zip(train.cores, imag.cores)]
+        )
+
+    def test_a_tt_gives_its_diagonal_ttm(self):
+        vector = tensor_train.rand([2, 3, 4], ranks=3, seed=61)
+        for name, x in (("real", vector), ("complex", self._complex(vector))):
+            with self.subTest(name):
+                result = tensor_train.diag(x)
+
+                self.assertTrue(result.is_ttm())
+                self.assertEqual(result.bonds, x.bonds)
+                self.assertEqual(result.matricize().dtype, x.matricize().dtype)
+                npt.assert_allclose(
+                    result.matricize(), np.diag(x.matricize()), rtol=1e-13
+                )
+
+    def test_a_ttm_gives_the_tt_of_its_diagonal(self):
+        operator = tensor_train.rand([(2, 2), (3, 3), (4, 4)], ranks=3, seed=62)
+        for name, x in (("real", operator), ("complex", self._complex(operator))):
+            with self.subTest(name):
+                result = tensor_train.diag(x)
+
+                self.assertFalse(result.is_ttm())
+                self.assertEqual(result.bonds, x.bonds)
+                npt.assert_allclose(
+                    result.matricize(), np.diag(x.matricize()), rtol=1e-13
+                )
+
+    def test_diag_of_diag_is_the_tt(self):
+        """Both directions copy entries, so the cores come back unchanged."""
+        x = tensor_train.rand([2, 3, 4], ranks=3, seed=63)
+
+        result = tensor_train.diag(tensor_train.diag(x))
+
+        for core, expected in zip(result.cores, x.cores):
+            npt.assert_array_equal(core, expected)
+
+    def test_diagonal_ttm_times_a_tt_is_the_element_wise_product(self):
+        x = tensor_train.rand([2, 3, 4], ranks=3, seed=64)
+        y = tensor_train.rand([2, 3, 4], ranks=2, seed=65)
+
+        npt.assert_allclose(
+            tensor_train.diag(x).dot(y).matricize(),
+            x.multiply(y).matricize(),
+            rtol=1e-13,
+        )
+
+    def test_rejects_a_ttm_with_unequal_modes(self):
+        operator = tensor_train.rand([(2, 2), (3, 2)], ranks=2, seed=66)
+        with self.assertRaisesRegex(tensor_train.DimensionMismatch, "core 1"):
+            tensor_train.diag(operator)
+
+    def test_rejects_an_argument_that_is_not_a_tensor_train(self):
+        with self.assertRaises(TypeError):
+            tensor_train.diag(np.ones(4))

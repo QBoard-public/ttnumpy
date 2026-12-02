@@ -338,13 +338,18 @@ def _svd_with_fallback(
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Thin SVD of an unfolding of core ``core``, with ``gesvd`` if ``gesdd`` fails.
 
+    A matrix with fewer rows than columns is decomposed through its transpose.
+
     Raises:
         ValueError: If ``gesdd`` does not converge on a matrix with NaN or
             infinite entries.
     """
-    # without overwrite_a the matrix is still intact for the gesvd attempt
+    # some LAPACK builds take several times longer on a matrix with few rows
+    # than on its transpose, which has the same singular values
+    wide = matrix.shape[0] < matrix.shape[1]
+    target = matrix.T if wide else matrix
     try:
-        return svd(matrix, full_matrices=False, check_finite=False)
+        U, S, V = svd(target, full_matrices=False, check_finite=False)
     except LinAlgError as error:
         # NaN or inf entries can end in the same error; gesvd does not
         # decompose them either
@@ -356,9 +361,12 @@ def _svd_with_fallback(
             core,
             *matrix.shape,
         )
-        return svd(
-            matrix, full_matrices=False, check_finite=False, lapack_driver="gesvd"
+        U, S, V = svd(
+            target, full_matrices=False, check_finite=False, lapack_driver="gesvd"
         )
+    if wide:
+        return V.T, S, U.T
+    return U, S, V
 
 
 def left_svd(

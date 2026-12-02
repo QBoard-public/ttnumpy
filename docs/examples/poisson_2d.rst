@@ -60,8 +60,8 @@ Kronecker product of two blocks in place of the product of two numbers. The
 bond index is 0 while no carry is pending, 1 while :math:`S` carries and 2
 while :math:`S^\top` carries, so the rank is 3 on every grid.
 
-**The 2D operator.** The Kronecker product of two trains is the list of the
-cores of the first followed by those of the second. Adding
+**The 2D operator.** The Kronecker product of two trains, ``tt.kron``, is the
+list of the cores of the first followed by those of the second. Adding
 :math:`A_1 \otimes I` and :math:`I \otimes A_1` adds their bond dimensions, so
 :math:`A` has bond dimension at most 4.
 

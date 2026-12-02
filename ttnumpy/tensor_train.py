@@ -1444,3 +1444,71 @@ def canonical_tt(physical_indexes: List[int], max_rank: int) -> TensorTrain:
     tt_canonical = TensorTrain(cores)
     tt_canonical.orth_center = split if order % 2 == 1 else split - 1
     return tt_canonical
+
+
+def kron(a: TensorTrain, b: TensorTrain) -> TensorTrain:
+    """Kronecker product of two tensor trains.
+
+    The cores of the result are copies of the cores of ``a`` followed by
+    those of ``b``. Its bonds are those of ``a`` followed by those of ``b``.
+    ``kron(a, b).matricize()`` equals ``np.kron(a.matricize(), b.matricize())``,
+    with a TT taken as a matrix of one column when the other factor is a TTM.
+
+    Args:
+        a: Leading factor, TT or TTM.
+        b: Trailing factor, TT or TTM.
+
+    Raises:
+        TypeError: If ``a`` or ``b`` is not a tensor train.
+
+    Returns:
+        TensorTrain: A TT when both factors are TTs, else a TTM.
+    """
+    for factor in (a, b):
+        if not isinstance(factor, TensorTrain):
+            raise TypeError(
+                f"kron takes two tensor trains, but got '{type(factor).__name__}'"
+            )
+    return TensorTrain([core.copy() for core in a.cores + b.cores])
+
+
+def diag(x: TensorTrain) -> TensorTrain:
+    """Diagonal TTM of a TT, or the diagonal of a TTM as a TT.
+
+    A TT gives the TTM with the entries of the TT on its diagonal. A TTM whose
+    cores have equal row and column modes gives the TT of its diagonal. The
+    bonds of the result are those of ``x``. ``diag(x).matricize()`` equals
+    ``np.diag(x.matricize())``.
+
+    Args:
+        x: TT, or TTM with equal row and column modes in every core.
+
+    Raises:
+        TypeError: If ``x`` is not a tensor train.
+        DimensionMismatch: If ``x`` is a TTM with a core whose row and column
+            modes differ.
+
+    Returns:
+        TensorTrain: A TTM for a TT, a TT for a TTM.
+    """
+    if not isinstance(x, TensorTrain):
+        raise TypeError(f"diag takes a tensor train, but got '{type(x).__name__}'")
+    cores = []
+    if x.is_ttm():
+        for k, core in enumerate(x.cores):
+            bond, rows, cols, next_bond = core.shape
+            if rows != cols:
+                raise DimensionMismatch(
+                    "diag takes a TTM with equal row and column modes, "
+                    f"but core {k} has {rows} and {cols}"
+                )
+            modes = np.arange(rows)
+            cores.append(core[:, modes, modes, :].reshape(bond, rows, 1, next_bond))
+    else:
+        for core in x.cores:
+            bond, rows, _, next_bond = core.shape
+            modes = np.arange(rows)
+            out = np.zeros((bond, rows, rows, next_bond), dtype=core.dtype)
+            out[:, modes, modes, :] = core[:, :, 0, :]
+            cores.append(out)
+    return TensorTrain(cores)
