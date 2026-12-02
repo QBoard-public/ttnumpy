@@ -577,3 +577,86 @@ class TestSvdFallback(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "NaN or infinite"):
                         utils.left_svd(cores, TEST_DELTA)
                 self.assertEqual(drivers, ["gesdd"])
+
+
+def _wide_trains():
+    """Two-core trains whose last unfolding has 6 rows and 40 columns, real and complex."""
+    rng = np.random.default_rng(15)
+    real = rng.standard_normal((6, 40))
+    matrices = {"real": real, "complex": real + 1j * rng.standard_normal((6, 40))}
+    return {
+        name: (
+            tensor_train.TensorTrain(
+                [np.eye(6).reshape((1, 6, 1, 6)), matrix.reshape((6, 40, 1, 1))]
+            ),
+            matrix,
+        )
+        for name, matrix in matrices.items()
+    }
+
+
+class TestSvdOfWideUnfoldings(unittest.TestCase):
+    """An unfolding with fewer rows than columns is decomposed through its transpose."""
+
+    def test_svd_receives_no_wide_matrix(self):
+        """The left sweep has unfoldings 64 x 4 and 256 x 4, the right one their transposes."""
+        train = tensor_train.rand([64, 64, 64], ranks=4, seed=16)
+        for sweep in (utils.left_svd, utils.right_svd):
+            with self.subTest(sweep=sweep.__name__):
+                shapes = []
+
+                def svd(matrix, **kwargs):
+                    shapes.append(matrix.shape)
+                    return scipy.linalg.svd(matrix, **kwargs)
+
+                with mock.patch.object(utils, "svd", svd):
+                    sweep(list(train.cores), TEST_DELTA)
+
+                self.assertEqual(shapes, [(64, 4), (256, 4)])
+
+    def test_a_wide_unfolding_becomes_right_orthonormal(self):
+        for name, (train, matrix) in _wide_trains().items():
+            with self.subTest(dtype=name):
+                cores = utils.right_svd(list(train.cores), TEST_DELTA)
+
+                last = cores[1].reshape((6, 40))
+                npt.assert_allclose(last @ last.conj().T, np.eye(6), atol=ATOL)
+                npt.assert_allclose(
+                    tensor_train.TensorTrain(cores).matricize(),
+                    matrix.reshape(-1),
+                    rtol=RTOL,
+                    atol=ATOL,
+                )
+
+    def test_a_failure_on_a_wide_unfolding_is_repeated_with_gesvd(self):
+        """The warning gives the shape of the unfolding, not of its transpose."""
+        train, matrix = _wide_trains()["complex"]
+        svd, drivers = _svd_failing_in_gesdd(failures=1)
+        with (
+            mock.patch.object(utils, "svd", svd),
+            self.assertLogs(PACKAGE_LOGGER_NAME, level="WARNING") as captured,
+        ):
+            cores = utils.right_svd(list(train.cores), TEST_DELTA)
+
+        self.assertEqual(drivers, ["gesdd", "gesvd"])
+        self.assertIn("6 x 40 unfolding", captured.output[0])
+        npt.assert_allclose(
+            tensor_train.TensorTrain(cores).matricize(),
+            matrix.reshape(-1),
+            rtol=RTOL,
+            atol=ATOL,
+        )
+
+    def test_sweeps_over_complex_wide_unfoldings_preserve_the_tensor(self):
+        real = tensor_train.rand([16, 16, 16], ranks=3, seed=17)
+        imaginary = tensor_train.rand([16, 16, 16], ranks=3, seed=18)
+        train = tensor_train.TensorTrain(
+            [a + 1j * b for a, b in zip(real.cores, imaginary.cores)]
+        )
+        reference = train.get_full_tensor()
+        for sweep in (utils.left_svd, utils.right_svd):
+            with self.subTest(sweep=sweep.__name__):
+                result = tensor_train.TensorTrain(sweep(list(train.cores), TEST_DELTA))
+                npt.assert_allclose(
+                    result.get_full_tensor(), reference, rtol=RTOL, atol=ATOL
+                )

@@ -5,6 +5,32 @@ All notable changes to TTNumPy are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0.0 a
 minor release may change the API.
 
+## [Unreleased]
+
+### Added
+
+- `kron`: the Kronecker product of two tensor trains, TT or TTM. Its cores
+  are copies of the cores of the first factor followed by those of the
+  second. `kron(a, b).matricize()` equals
+  `np.kron(a.matricize(), b.matricize())`.
+- `diag`: for a TT, the TTM with its entries on the diagonal. For a TTM whose
+  cores have equal row and column modes, the TT of its diagonal. The bonds
+  are those of the argument. `diag(x).matricize()` equals
+  `np.diag(x.matricize())`.
+- `find_max_abs`: the entry of largest modulus among those on the crosses of
+  the TCI form of a TT, with its index. The crosses are those of
+  `TensorCI.from_tensor_train`, one per site. The entry it samples is a
+  candidate too, so the modulus is at least `box.max_modulus` of that form.
+  The modulus of the entry is a lower bound for the largest modulus of the
+  train.
+
+### Changed
+
+- `utils.left_svd` and `utils.right_svd` decompose an unfolding with fewer
+  rows than columns through its transpose. LAPACK `gesdd` takes up to 2-8 times
+  longer on such a matrix than on its transpose. `truncate`,
+  `compress_svd` and the arithmetic with `truncate=True` use these sweeps.
+
 ## [0.3.0] - 2026-11-18
 
 ### Added

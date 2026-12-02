@@ -441,5 +441,83 @@ class TestFromTensorTrain(unittest.TestCase):
             tci_form.TensorCI.from_tensor_train(train)
 
 
+def _signed_train(seed: int) -> tensor_train.TensorTrain:
+    """A random train with entries of both signs."""
+    return tensor_train.rand([3, 4, 2, 5], ranks=3, seed=seed) - tensor_train.rand(
+        [3, 4, 2, 5], ranks=2, seed=seed + 100
+    )
+
+
+class TestFindMaxAbs(unittest.TestCase):
+    """``find_max_abs`` returns an entry, never above the largest modulus."""
+
+    def test_the_entry_is_at_its_index_and_bounded_by_the_largest(self):
+        for seed in range(10):
+            with self.subTest(seed=seed):
+                train = _signed_train(seed)
+
+                value, index = tci_form.find_max_abs(train)
+
+                npt.assert_allclose(value, train.get_element(index), rtol=RTOL)
+                self.assertLessEqual(
+                    abs(value), np.abs(train.matricize()).max() * (1 + RTOL)
+                )
+
+    def test_finds_the_largest_modulus_of_these_trains(self):
+        """On these trains the crosses hold an entry of largest modulus."""
+        grid = (np.arange(64) + 0.5) / 64
+        field = np.outer(np.sin(3 * np.pi * grid), np.cos(2 * np.pi * grid))
+        bits = (np.arange(1024) + 0.5) / 1024
+        cases = {
+            "two cores": tensor_train.tt_svd(field, error=1e-12),
+            "QTT": tensor_train.tt_svd(
+                (np.exp(-((bits - 0.3) ** 2) / 0.01) - 0.5).reshape([2] * 10),
+                error=1e-12,
+            ),
+            "random": _signed_train(7),
+        }
+        for name, train in cases.items():
+            with self.subTest(name):
+                value, _ = tci_form.find_max_abs(train)
+
+                npt.assert_allclose(
+                    abs(value), np.abs(train.matricize()).max(), rtol=RTOL
+                )
+
+    def test_never_below_the_entry_from_tensor_train_samples(self):
+        for seed in range(20):
+            with self.subTest(seed=seed):
+                train = tensor_train.rand([4] * 8, ranks=6, seed=seed) - (
+                    tensor_train.rand([4] * 8, ranks=5, seed=seed + 1000)
+                )
+                sampled = tci_form.TensorCI.from_tensor_train(train).box.max_modulus
+
+                value, _ = tci_form.find_max_abs(train)
+
+                self.assertGreaterEqual(abs(value), sampled)
+
+    def test_complex_train(self):
+        real, imag = _signed_train(20), _signed_train(21)
+        train = tensor_train.TensorTrain(
+            [r + 1j * i for r, i in zip(real.cores, imag.cores)]
+        )
+
+        value, index = tci_form.find_max_abs(train)
+
+        self.assertIsInstance(value, complex)
+        npt.assert_allclose(value, train.get_element(index), rtol=RTOL)
+        self.assertLessEqual(abs(value), np.abs(train.matricize()).max() * (1 + RTOL))
+
+    def test_zero_train_gives_the_first_entry(self):
+        value, index = tci_form.find_max_abs(tensor_train.zeros([2, 3, 2]))
+
+        self.assertEqual((value, index), (0.0, [0, 0, 0]))
+
+    def test_rejects_a_tensor_train_matrix(self):
+        train = tensor_train.rand([(2, 2)] * 3, ranks=2, seed=0)
+        with self.assertRaises(tensor_train.WrongTTType):
+            tci_form.find_max_abs(train)
+
+
 if __name__ == "__main__":
     unittest.main()

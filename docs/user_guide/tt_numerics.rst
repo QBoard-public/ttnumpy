@@ -403,19 +403,21 @@ Summary
 For trains of :math:`d` cores, mode size :math:`n`, and bond dimensions
 :math:`r_x`, :math:`r_y`, :math:`r_A`:
 
-==========================  =================  ==============================  ====================================
-Operation                   Resulting rank     Memory                          Cost to form
-==========================  =================  ==============================  ====================================
-:math:`\alpha x`            :math:`r_x`        :math:`O(d\,n\,r_x^2)`          :math:`O(n r_x^2)`
-:math:`x + y`               :math:`r_x + r_y`  :math:`O(d\,n\,(r_x + r_y)^2)`  none — copy only
-:math:`x \odot y`           :math:`r_x r_y`    :math:`O(d\,n\,r_x^2 r_y^2)`    :math:`O(d\,n\,r_x^2 r_y^2)`
-:math:`A x`                 :math:`r_A r_x`    :math:`O(d\,n\,r_A^2 r_x^2)`    :math:`O(d\,n^2 r_A^2 r_x^2)`
-:math:`\langle x,y\rangle`  scalar             :math:`O(1)`                    :math:`O(d\,n\,r_x r_y (r_x + r_y))`
-:math:`\|x\|`               scalar             :math:`O(1)`                    :math:`O(d\,n\,r_x^3)`
-==========================  =================  ==============================  ====================================
+==========================  ======================  ==============================  ====================================
+Operation                   Resulting rank          Memory                          Cost to form
+==========================  ======================  ==============================  ====================================
+:math:`\alpha x`            :math:`r_x`             :math:`O(d\,n\,r_x^2)`          :math:`O(n r_x^2)`
+:math:`x + y`               :math:`r_x + r_y`       :math:`O(d\,n\,(r_x + r_y)^2)`  none — copy only
+:math:`x \odot y`           :math:`r_x r_y`         :math:`O(d\,n\,r_x^2 r_y^2)`    :math:`O(d\,n\,r_x^2 r_y^2)`
+:math:`A x`                 :math:`r_A r_x`         :math:`O(d\,n\,r_A^2 r_x^2)`    :math:`O(d\,n^2 r_A^2 r_x^2)`
+:math:`x \otimes y`         :math:`\max(r_x, r_y)`  :math:`O(d\,n\,(r_x^2+r_y^2))`  none — copy only
+:math:`\mathrm{diag}(x)`    :math:`r_x`             :math:`O(d\,n^2 r_x^2)`         none — copy only
+:math:`\langle x,y\rangle`  scalar                  :math:`O(1)`                    :math:`O(d\,n\,r_x r_y (r_x + r_y))`
+:math:`\|x\|`               scalar                  :math:`O(1)`                    :math:`O(d\,n\,r_x^3)`
+==========================  ======================  ==============================  ====================================
 
-The pattern in the rank column: **addition adds ranks, everything else
-multiplies them.**
+The pattern in the rank column: **addition adds ranks, the Kronecker product
+and the diagonal keep them, everything else multiplies them.**
 
 For most operations the two columns agree, but the extremes are worth reading
 carefully. Addition performs *no floating-point arithmetic at all*: each
@@ -521,6 +523,53 @@ this the most expensive of the elementwise-structured operations at
 
    print((A @ x).bonds)                # [1, 9, 9, 9, 1] = 3 * 3
    print((A @ x).truncate().bonds)     # [1, 4, 9, 4, 1]
+
+Kronecker product
+~~~~~~~~~~~~~~~~~
+
+``tt.kron(x, y)`` is the train of the cores of ``x`` followed by those of
+``y``. Its bonds are those of ``x``, a bond of 1, then those of ``y``.
+Forming it copies the cores. Its entries are those of ``np.kron``:
+``tt.kron(x, y).matricize()`` equals ``np.kron(x.matricize(), y.matricize())``.
+For TTMs it builds an operator on a grid of several axes from operators on
+one axis.
+
+.. code-block:: python
+
+   x = tt.rand([4, 4], ranks=3, seed=1)
+   y = tt.rand([4, 4, 4], ranks=2, seed=2)
+
+   print(tt.kron(x, y).bonds)          # [1, 3, 1, 2, 2, 1]
+
+   L = tt.rand([(4, 4)] * 3, ranks=3, seed=3)   # an operator on one axis
+   I = tt.eye([4] * 3)
+   A = tt.kron(L, I) + tt.kron(I, L)            # L on each axis of a 2-D grid
+
+   print(A.bonds)                      # [1, 4, 4, 2, 4, 4, 1]
+
+Diagonal
+~~~~~~~~
+
+``tt.diag(x)`` works both ways, as ``np.diag`` does. A TT gives the TTM with
+the entries of ``x`` on its diagonal: each core of size
+:math:`r \times n \times r'` becomes one of size
+:math:`r \times n \times n \times r'` with zeros off the diagonal. A TTM whose
+cores have equal row and column modes gives the TT of its diagonal. The bonds
+stay those of the argument. ``tt.diag(x).matricize()`` equals
+``np.diag(x.matricize())``. ``tt.diag(x) @ y`` has the entries of
+``x * y``.
+
+.. code-block:: python
+
+   x = tt.rand([4, 4, 4], ranks=3, seed=1)
+   y = tt.rand([4, 4, 4], ranks=2, seed=2)
+
+   D = tt.diag(x)                      # TTM with x on its diagonal
+   print(D.bonds)                      # [1, 3, 3, 1]
+   print((D @ y).bonds)                # [1, 6, 6, 1], as (x * y).bonds
+
+   A = tt.rand([(4, 4)] * 3, ranks=3, seed=3)
+   print(tt.diag(A).bonds)             # [1, 3, 3, 1]: a TT
 
 Operators and methods
 ~~~~~~~~~~~~~~~~~~~~~

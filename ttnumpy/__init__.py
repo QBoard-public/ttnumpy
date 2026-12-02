@@ -9,7 +9,7 @@ from . import interpolation, solvers, tensor_train, utils
 from .interpolation.black_box import BlackBox
 from .interpolation.sweeps import recompress
 from .interpolation.tci import TCIInfo, add_global_pivots, tci
-from .interpolation.tci_form import TensorCI
+from .interpolation.tci_form import TensorCI, find_max_abs
 from .solvers import (
     LocalSolver,
     SolverInfo,
@@ -25,7 +25,9 @@ from .tensor_train import (
     TensorTrain,
     TensorTrainType,
     canonical_tt,
+    diag,
     eye,
+    kron,
     ones,
     rand,
     tt_svd,
@@ -38,7 +40,9 @@ __all__ = [
     "TensorTrainType",
     "canonical_tt",
     "tt_svd",
+    "diag",
     "eye",
+    "kron",
     "ones",
     "rand",
     "zeros",
@@ -56,6 +60,7 @@ __all__ = [
     "TCIInfo",
     "TensorCI",
     "add_global_pivots",
+    "find_max_abs",
     "recompress",
     "tci",
     "utils",
