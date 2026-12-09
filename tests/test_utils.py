@@ -459,6 +459,136 @@ class TestRandomizedHadamard(unittest.TestCase):
             utils.randomized_hadamard(lhs.cores, rhs.cores, 0, np.random.default_rng(5))
 
 
+def _dot_pairs():
+    """Name -> a TTM and a train it multiplies, bonds 3 and 2.
+
+    Row, summed and column modes differ at every core.
+    """
+    rng = np.random.default_rng(50)
+    operator = tensor_train.rand([(2, 3), (3, 2), (2, 4), (4, 3)], ranks=3, seed=51)
+    vector = tensor_train.rand([3, 2, 4, 3], ranks=2, seed=52)
+    return {
+        "TTM @ TT": (operator, vector),
+        "TTM @ TTM": (
+            operator,
+            tensor_train.rand([(3, 4), (2, 3), (4, 2), (3, 2)], ranks=2, seed=53),
+        ),
+        "complex": tuple(
+            tensor_train.TensorTrain(
+                [
+                    core * np.exp(2j * np.pi * rng.uniform(size=core.shape))
+                    for core in train.cores
+                ]
+            )
+            for train in (operator, vector)
+        ),
+    }
+
+
+class TestRandomizedDot(unittest.TestCase):
+    """The sketched sweep of a matrix product, read from its two factors."""
+
+    def test_equals_the_left_sweep_of_the_built_product(self):
+        """Rank 3 is below the bonds of the product, which are up to 6."""
+        for name, (lhs, rhs) in _dot_pairs().items():
+            with self.subTest(trains=name):
+                built = utils.left_randomized_orthonormalize(
+                    list(lhs.dot(rhs).cores), 3, np.random.default_rng(0)
+                )
+                expected = tensor_train.TensorTrain(built).get_full_tensor()
+
+                cores = utils.randomized_dot(
+                    lhs.cores, rhs.cores, 3, np.random.default_rng(0)
+                )
+
+                self.assertEqual(cores[0].dtype, built[0].dtype)
+                npt.assert_allclose(
+                    tensor_train.TensorTrain(cores).get_full_tensor(),
+                    expected,
+                    rtol=RTOL,
+                    atol=RTOL * np.abs(expected).max(),
+                )
+
+    def test_rank_of_the_product_gives_the_product(self):
+        for name, (lhs, rhs) in _dot_pairs().items():
+            with self.subTest(trains=name):
+                expected = lhs.matricize() @ rhs.matricize()
+
+                cores = utils.randomized_dot(
+                    lhs.cores, rhs.cores, 6, np.random.default_rng(1)
+                )
+
+                npt.assert_allclose(
+                    tensor_train.TensorTrain(cores).matricize(),
+                    expected,
+                    rtol=RTOL,
+                    atol=RTOL * np.abs(expected).max(),
+                )
+
+    def test_every_core_but_the_last_is_left_orthonormal(self):
+        lhs, rhs = _dot_pairs()["complex"]
+        cores = utils.randomized_dot(lhs.cores, rhs.cores, 4, np.random.default_rng(2))
+
+        for index, core in enumerate(cores[:-1]):
+            with self.subTest(core=index):
+                matrix = core.reshape(-1, core.shape[3])
+                npt.assert_allclose(
+                    matrix.conj().T @ matrix,
+                    np.eye(core.shape[3]),
+                    rtol=RTOL,
+                    atol=ATOL,
+                )
+
+    def test_peak_memory_is_below_one_core_of_the_product(self):
+        """Factors of bond 32 have a product with cores of 2 * 1024**2 entries."""
+        lhs = tensor_train.rand([(2, 2)] * 12, ranks=32, seed=54)
+        rhs = tensor_train.rand([2] * 12, ranks=32, seed=55)
+        product_core = 8 * 2 * 1024**2
+
+        tracemalloc.start()
+        utils.randomized_dot(lhs.cores, rhs.cores, 8, np.random.default_rng(3))
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        self.assertLess(peak, product_core / 4)
+
+    def test_keeps_a_product_of_800_cores(self):
+        """A sweep of rank 16 returns the product of two factors of bond 4.
+
+        The sketch of core ``i`` is a product of ``800 - i`` random matrices
+        with entries of variance 1. It overflows unless each product is
+        rescaled.
+        """
+        factors = []
+        for seed, modes in ((56, (2, 2)), (57, (2, 1))):
+            rng = np.random.default_rng(seed)
+            cores = [
+                rng.standard_normal(
+                    (1 if index == 0 else 4,) + modes + (1 if index == 799 else 4,)
+                )
+                / np.sqrt(4 * modes[1])
+                for index in range(800)
+            ]
+            factors.append(
+                tensor_train.TensorTrain(utils.right_orthonormalize(cores, 799, 0))
+            )
+        product = factors[0].dot(factors[1])
+
+        result = tensor_train.TensorTrain(
+            utils.randomized_dot(
+                factors[0].cores, factors[1].cores, 16, np.random.default_rng(4)
+            )
+        )
+
+        difference = result.add(product.multiply(-1)).tt_norm()
+        self.assertLess(difference, 1e-10 * product.tt_norm())
+
+    def test_rejects_a_non_positive_rank(self):
+        lhs, rhs = _dot_pairs()["TTM @ TT"]
+        with self.assertRaisesRegex(ValueError, "rank must be positive"):
+            utils.randomized_dot(lhs.cores, rhs.cores, 0, np.random.default_rng(5))
+
+
 class TestSvdSweeps(unittest.TestCase):
     """SVD sweeps truncate to a requested rank, exactly when nothing is cut."""
 

@@ -333,6 +333,121 @@ def randomized_hadamard(
     return cores
 
 
+def _dot_times_sketch(
+    lhs: np.ndarray, rhs: np.ndarray, sketch: np.ndarray
+) -> np.ndarray:
+    """Contract a core of a matrix product with ``sketch`` on its right bond.
+
+    The cores of the two factors have shapes (r, m, j, r') and (s, j, k, s'),
+    ``sketch`` has (r', s', l). The result has shape (r * s, m * k * l). The
+    core of the product, of shape (r * s, m, k, r' * s'), is not formed.
+    """
+    bond, rows, inner, next_bond = lhs.shape
+    rank = sketch.shape[2]
+    half = rhs.reshape(-1, rhs.shape[3]) @ sketch.transpose(1, 0, 2).reshape(
+        rhs.shape[3], -1
+    )
+    half = half.reshape(rhs.shape[0], inner, rhs.shape[2], next_bond, rank)
+    half = half.transpose(1, 3, 0, 2, 4).reshape(inner * next_bond, -1)
+    full = lhs.reshape(bond * rows, -1) @ half
+    full = full.reshape(bond, rows, rhs.shape[0], rhs.shape[2], rank)
+    return full.transpose(0, 2, 1, 3, 4).reshape(bond * rhs.shape[0], -1)
+
+
+def _carry_times_dot(carry: np.ndarray, lhs: np.ndarray, rhs: np.ndarray) -> np.ndarray:
+    """Contract ``carry`` with a core of a matrix product on its left bond.
+
+    ``carry`` has shape (l, r, s), the cores of the two factors have
+    (r, m, j, r') and (s, j, k, s'). The result has shape
+    (l * m * k, r' * s'). The core of the product, of shape
+    (r * s, m, k, r' * s'), is not formed.
+    """
+    rank, bond, other_bond = carry.shape
+    rows, inner, next_bond = lhs.shape[1:]
+    cols, other_next = rhs.shape[2:]
+    half = carry.reshape(-1, other_bond) @ rhs.reshape(other_bond, -1)
+    half = half.reshape(rank, bond, inner, cols, other_next)
+    half = half.transpose(0, 3, 4, 1, 2).reshape(-1, bond * inner)
+    full = half @ lhs.transpose(0, 2, 1, 3).reshape(bond * inner, -1)
+    full = full.reshape(rank, cols, other_next, rows, next_bond)
+    return full.transpose(0, 3, 1, 4, 2).reshape(rank * rows * cols, -1)
+
+
+def randomized_dot(
+    lhs_cores: List[np.ndarray],
+    rhs_cores: List[np.ndarray],
+    rank: int,
+    rng: np.random.Generator,
+) -> List[np.ndarray]:
+    """Left-orthonormal cores of the matrix product of two tensor trains.
+
+    It is :func:`left_randomized_orthonormalize` of the train whose cores are
+    the matrix products of the cores of the two trains, with bonds the products
+    of their bonds. Those cores are not formed: each contraction with them is a
+    contraction with one core of each train.
+
+    The result is the orthogonal projection of the product onto the span of
+    the returned left-orthonormal cores, with bonds at most ``rank``. When no
+    unfolding of the product has rank above ``rank``, it equals the product
+    with a rounding error that grows with the number of cores. Otherwise its
+    distance to the product has no bound.
+
+    For ``d`` cores with bonds ``r`` and ``s`` in the two trains, row modes
+    ``m``, column modes ``k`` of the second train and ``j`` entries in the
+    summed modes, the cost is ``O(d j r s l (k s + m r) + d m k r s l^2)``
+    with ``l = rank``. A core of the product holds ``O(m k r^2 s^2)``
+    numbers.
+
+    Args:
+        lhs_cores: Cores of the first tensor train.
+        rhs_cores: Cores of the second tensor train, with row modes equal to
+            the column modes of the first.
+        rank: Bound for the bonds of the result.
+        rng: Generator the random tensor train is drawn from.
+
+    Raises:
+        ValueError: If ``rank`` is not positive.
+
+    Returns:
+        Left-orthonormal tensor train cores.
+    """
+    if rank < 1:
+        raise ValueError(f"rank must be positive, but got {rank}")
+    count = len(lhs_cores)
+    real = np.finfo(np.result_type(*lhs_cores, *rhs_cores, np.float32)).dtype
+
+    # sketches[i]: the product cores from i on, contracted with the random train
+    sketches = [None] * count + [np.ones((1, 1, 1), dtype=real)]
+    for i in range(count - 1, 0, -1):
+        contracted = _dot_times_sketch(lhs_cores[i], rhs_cores[i], sketches[i + 1])
+        bond = min(rank, *contracted.shape)
+        random_core = rng.standard_normal((contracted.shape[1], bond), dtype=real)
+        sketch = contracted @ random_core
+        scale = np.abs(sketch).max()
+        if scale > 0:
+            sketch /= scale
+        sketches[i] = sketch.reshape(lhs_cores[i].shape[0], rhs_cores[i].shape[0], bond)
+
+    cores = []
+    # carry: the new cores before i, conjugated, contracted with the product
+    # cores before i
+    carry = np.ones((1, 1, 1), dtype=real)
+    for i in range(count):
+        shape = (carry.shape[0], lhs_cores[i].shape[1], rhs_cores[i].shape[2], -1)
+        matrix = _carry_times_dot(carry, lhs_cores[i], rhs_cores[i])
+        if i == count - 1:
+            cores.append(matrix.reshape(shape))
+            break
+        Q, _ = qr(
+            matrix @ sketches[i + 1].reshape(matrix.shape[1], -1), mode="economic"
+        )
+        cores.append(Q.reshape(shape))
+        carry = (Q.conj().T @ matrix).reshape(
+            Q.shape[1], lhs_cores[i].shape[3], rhs_cores[i].shape[3]
+        )
+    return cores
+
+
 def _svd_with_fallback(
     matrix: np.ndarray, core: int
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:

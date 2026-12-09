@@ -368,6 +368,39 @@ def product_workload(
     }
 
 
+def dot_workload(
+    name: str, operator: tt.TensorTrain, right: tt.TensorTrain, max_rank: int
+) -> dict[str, Any]:
+    """Workload that applies an operator to a train and rounds the product."""
+    return {
+        "group": "operator times vector",
+        "name": name,
+        "input_bond": operator.max_rank * right.max_rank,
+        "max_rank": max_rank,
+        "direct": lambda: operator.dot(
+            right, truncate=True, error=SPEED_ERROR, max_rank=max_rank
+        ),
+        "randomized": lambda seed: operator.dot(
+            right,
+            truncate=True,
+            error=SPEED_ERROR,
+            max_rank=max_rank,
+            method="randomized",
+            seed=seed,
+        ),
+        "reference": operator.dot(right).matricize(),
+    }
+
+
+def variable_coefficient_operator(
+    field: tt.TensorTrain, laplacian: tt.TensorTrain
+) -> tt.TensorTrain:
+    """``diag(c) @ laplacian`` with ``c = 1 + field / (2 max |field|)``, rounded at 1e-12."""
+    scale = 0.5 / np.abs(field.matricize()).max()
+    coefficient = tt.ones(field.row_modes).add(field.multiply(scale))
+    return (tt.diag(coefficient) @ laplacian).truncate(1e-12)
+
+
 def _transport_rate_workloads(
     n_cores: int, laplacian: tt.TensorTrain
 ) -> list[dict[str, Any]]:
@@ -419,17 +452,24 @@ def _sum_workloads(n_cores: int) -> list[dict[str, Any]]:
 def _operator_workloads(
     n_cores: int, laplacian: tt.TensorTrain
 ) -> list[dict[str, Any]]:
-    """The Laplacian applied to fields."""
-    workloads = []
-    for rank in (32, 64):
-        applied = laplacian @ multiscale_field(n_cores, 3, rank)
+    """The Laplacian and variable-coefficient operators applied to fields."""
+    workloads = [
+        dot_workload(
+            f"Laplacian @ field of bond {rank}",
+            laplacian,
+            multiscale_field(n_cores, 3, rank),
+            rank,
+        )
+        for rank in (32, 64)
+    ]
+    field = multiscale_field(n_cores, 3, 64)
+    for rank in (8, 16, 32, 48):
+        operator = variable_coefficient_operator(
+            multiscale_field(n_cores, 8, rank), laplacian
+        )
         workloads.append(
-            rounding_workload(
-                "operator times vector",
-                f"Laplacian @ field of bond {rank}",
-                applied,
-                rank,
-                applied.matricize(),
+            dot_workload(
+                f"A of bond {operator.max_rank} @ field of bond 64", operator, field, 64
             )
         )
     return workloads
@@ -713,7 +753,10 @@ def _render_speed_markdown(rows: list[dict[str, Any]], seeds: int) -> list[str]:
         "max_rank of its row. Times are medians over the rounds. The randomized "
         f"error is the median over {seeds} seeds, with the largest in parentheses. "
         "Bonds are those of the direct result and the largest over the seeds of "
-        "the randomized one. The Laplacian is tridiag(-1, 2, -1), of bond 3."
+        "the randomized one. The direct method builds a product before it rounds "
+        "it. The randomized method does not build it. The Laplacian is "
+        "tridiag(-1, 2, -1), of bond 3. A is diag(c) times the Laplacian, rounded "
+        "at a relative error of 1e-12, with c = 1 + f / (2 max |f|) for a field f."
     )
     headers = (
         "workload",
