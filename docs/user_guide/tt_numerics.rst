@@ -298,12 +298,13 @@ Three things differ from the default ``method="direct"``:
 methods ``add``, ``multiply`` and ``dot`` take the same ``method``, ``seed``
 and ``options`` together with ``truncate=True``.
 
-``add`` and ``dot`` build the exact result first and round it as above.
-``multiply`` of two trains does not build the product. Its cores are the
-products of the cores of ``x`` and ``y``, with bonds :math:`r s` for bonds
-:math:`r` of ``x`` and :math:`s` of ``y``. Building them costs
-:math:`O(d \, n \, r^2 s^2)` in time and memory. Rounding them with
-``"direct"`` costs :math:`O(d \, n \, r^3 s^3)`. The HaTT-1 algorithm of
+``add`` builds the exact sum first and rounds it as above. ``multiply`` and
+``dot`` of two trains do not build the product.
+
+The cores of ``x.multiply(y)`` are the products of the cores of ``x`` and
+``y``, with bonds :math:`r s` for bonds :math:`r` of ``x`` and :math:`s` of
+``y``. Building them costs :math:`O(d \, n \, r^2 s^2)` in time and memory.
+Rounding them with ``"direct"`` costs :math:`O(d \, n \, r^3 s^3)`. The HaTT-1 algorithm of
 [Sun2025]_ runs the same sweep and contracts with one core of ``x`` and one
 core of ``y`` in turn, which costs :math:`O(d \, n \, r s \, \ell \,
 (r + s + \ell))`. The SVD sweep adds :math:`O(d \, n \, \ell^3)`.
@@ -316,12 +317,20 @@ core of ``y`` in turn, which costs :math:`O(d \, n \, r s \, \ell \,
    z = x.multiply(y, truncate=True, max_rank=30, method="randomized", seed=0)
    print(z.max_rank)                # 30
 
+``A.dot(x)`` runs the same sweep with the column modes of ``A`` summed against
+the row modes of ``x`` (`Matrix products`_). For a TTM ``A`` with bonds
+:math:`r` and modes :math:`n \times n` and a TT ``x`` with bonds :math:`s`,
+the cores of ``A @ x`` hold :math:`O(d \, n \, r^2 s^2)` numbers and cost
+:math:`O(d \, n^2 r^2 s^2)` to build. The sweep without them costs
+:math:`O(d \, n \, r s \, \ell \, (n r + s + \ell))`. When ``x`` is a TTM
+too, every term gains a factor :math:`n`.
+
 Which method to use:
 
-- ``"randomized"`` for ``multiply`` of two trains. The product is not built,
-  so the saving grows with the bonds.
-- ``"randomized"`` to round a sum or an operator product whose bonds are
-  several times ``max_rank``.
+- ``"randomized"`` for ``multiply`` and ``dot`` of two trains. The product is
+  not built, so the saving grows with the bonds.
+- ``"randomized"`` to round a sum or another train whose bonds are several
+  times ``max_rank``.
 - ``"direct"`` when the bonds are already close to ``max_rank``. The sketch
   is then about as large as the train, so it only adds work.
 - ``"direct"`` when no bound for the bonds is known, or when the result has
@@ -331,6 +340,29 @@ When the result fits the sketch, both methods give the same error. When
 ``max_rank`` cuts the result, the error of ``"randomized"`` is larger than
 that of ``"direct"`` and changes with the seed. A larger oversampling brings
 it closer.
+
+``max_rank`` is a guess, as the rank of ALS is in :doc:`linear_systems`. The
+bonds of the result show whether it was large enough. A bond equal to
+``max_rank`` means that ``max_rank`` may have cut the result. Its error may
+then be above ``error`` by an amount the method does not report. Round again
+with a larger ``max_rank`` or with ``"direct"``:
+
+.. code-block:: python
+
+   A = tt.rand([(2, 2)] * 10, ranks=2, seed=3)
+   x = tt.rand([2] * 10, ranks=3, seed=4)
+
+   y = A.dot(x, truncate=True, error=1e-10, max_rank=4, method="randomized", seed=0)
+   print(y.bonds)                   # [1, 2, 4, 4, 4, 4, 4, 4, 4, 2, 1]
+
+   y = A.dot(x, truncate=True, error=1e-10, max_rank=8, method="randomized", seed=0)
+   print(y.bonds)                   # [1, 2, 4, 6, 6, 6, 6, 6, 4, 2, 1]
+
+With ``max_rank=4`` the relative error of ``y`` against ``A @ x`` is
+:math:`8.9 \cdot 10^{-7}`. With ``max_rank=8`` no bond reaches it, the bonds
+are those of ``"direct"`` and the error is :math:`1.6 \cdot 10^{-15}`. Bonds
+below ``max_rank`` do not guarantee ``error``. The error of the sketch has no
+bound.
 
 Any tensor can be truncated
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

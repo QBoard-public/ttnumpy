@@ -23,9 +23,31 @@ minor release may change the API.
   candidate too, so the modulus is at least `box.max_modulus` of that form.
   The modulus of the entry is a lower bound for the largest modulus of the
   train.
+- `utils.randomized_dot`: the left-orthonormal cores of the matrix product of
+  two tensor trains on a random sketch, computed from the cores of the two
+  trains. The cores of the product are not formed.
+- The worked example "Variable-coefficient operator": `diag(c) @ L` on
+  4096 x 4096 points and its product with a grid function, both by `dot` with
+  `method="randomized"`. `max_rank` is doubled while a bond of the result
+  equals it. The result is checked against a closed form.
 
 ### Changed
 
+- `TensorTrain.dot` with `truncate=True` and `method="randomized"` no longer
+  builds the product with bonds `r * s`. It takes the left-orthonormal cores
+  from `utils.randomized_dot`, as `multiply` takes them from
+  `utils.randomized_hadamard`. With the same seed the result is that of
+  0.3.0 up to rounding. For variable-coefficient operators with bonds 11–51
+  applied to a field of bond 64 on 18 binary cores, rounded to bond 64, it
+  takes 70–91% less time than `"direct"`. The error is 1.01–1.10 times that
+  of `"direct"` in the median over 10 seeds and at most 1.36 times. For
+  random operators with bonds 10–60 times trains with bonds 30–70 on 10
+  binary cores, the peak memory falls from 23 MiB–4.2 GiB in 0.3.0 to
+  1.5–20 MiB.
+- `benchmarks.arithmetic`: the rows "operator times vector" of the speed
+  table call `dot` with `truncate=True` instead of rounding a built product.
+  Four new rows apply a variable-coefficient operator `diag(c) @ L` with
+  bonds 11–51 to a field of bond 64.
 - `utils.left_svd` and `utils.right_svd` decompose an unfolding with fewer
   rows than columns through its transpose. LAPACK `gesdd` takes up to 2-8 times
   longer on such a matrix than on its transpose. `truncate`,

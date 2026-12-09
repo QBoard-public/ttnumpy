@@ -1682,6 +1682,53 @@ class TestTTRandomizedTruncate(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "needs max_rank"):
             self.low_rank.multiply(rhs, truncate=True, method="randomized")
 
+    def test_dot_takes_the_cores_from_the_sketched_product(self):
+        """The product is not built: the cores come from ``randomized_dot``."""
+        operator = tensor_train.rand(physical_indexes=[(2, 2)] * 8, ranks=2, seed=35)
+        with mock.patch.object(
+            utils, "randomized_dot", wraps=utils.randomized_dot
+        ) as sweep:
+            result = operator.dot(
+                self.low_rank,
+                truncate=True,
+                max_rank=3,
+                method="randomized",
+                options={"oversampling": 2},
+            )
+
+        self.assertEqual(sweep.call_args.args[2], 5)
+        self.assertEqual(result.max_rank, 3)
+        with self.assertRaisesRegex(ValueError, "needs max_rank"):
+            operator.dot(self.low_rank, truncate=True, method="randomized")
+
+    def test_dot_of_a_product_that_fits_the_sketch_equals_direct(self):
+        """The products have bonds up to 6, the sketch has bonds 6."""
+        operator = tensor_train.rand(
+            physical_indexes=[(2, 3), (3, 2), (2, 2), (4, 3)], ranks=2, seed=36
+        )
+        for name, rhs in (
+            ("TTM @ TT", tensor_train.rand([3, 2, 2, 3], ranks=3, seed=37)),
+            (
+                "TTM @ TTM",
+                tensor_train.rand([(3, 2), (2, 4), (2, 3), (3, 2)], ranks=3, seed=38),
+            ),
+        ):
+            with self.subTest(product=name):
+                direct = operator.dot(rhs, truncate=True, error=1e-12)
+
+                result = operator.dot(
+                    rhs,
+                    truncate=True,
+                    error=1e-12,
+                    max_rank=6,
+                    method="randomized",
+                    seed=8,
+                    options={"oversampling": 0},
+                )
+
+                self.assertEqual(result.bonds, direct.bonds)
+                self.assertLess(self._error(result, direct), 1e-10)
+
 
 class TestTTInspection(unittest.TestCase):
     """Element access, conjugation, string form and truncation direction."""

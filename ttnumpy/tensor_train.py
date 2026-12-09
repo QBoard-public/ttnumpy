@@ -456,7 +456,11 @@ class TensorTrain:
             max_rank: Bound for the bond dimension of that truncation, as in
                 ``truncate()`` (default: no bound). Needs ``truncate=True``;
             method: Method of that truncation, ``"direct"`` (default) or
-                ``"randomized"``, as in ``truncate()``. Needs ``truncate=True``;
+                ``"randomized"``, as in ``truncate()``. Needs ``truncate=True``.
+                With ``"randomized"`` the product of two tensor trains is not
+                built: :func:`ttnumpy.utils.randomized_dot` computes its
+                left-orthonormal cores from the two trains, then the SVD
+                sweep truncates them;
             seed: Seed of the ``"randomized"`` method, as in ``truncate()``;
             options: Options of the ``"randomized"`` method, as in ``truncate()``.
 
@@ -476,6 +480,19 @@ class TensorTrain:
         if self.col_modes != other.row_modes:
             raise DimensionMismatch(
                 "Tensor trains must have the same last and first physical dimensions respectively"
+            )
+        if truncate and method == "randomized":
+            prod_res = TensorTrain(
+                utils.randomized_dot(
+                    self.cores,
+                    other.cores,
+                    _sketch_rank(max_rank, options),
+                    np.random.default_rng(seed),
+                )
+            )
+            prod_res.orth_center = prod_res.n_cores - 1
+            return prod_res.compress_svd(
+                0.0 if error is None else error, max_rank, inplace=True
             )
 
         prod_cores = []

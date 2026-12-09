@@ -12,6 +12,7 @@ one of them.
 
    examples/ghz_state
    examples/poisson_2d
+   examples/variable_coefficient_operator
    examples/parametric_diffusion
    examples/integral
    examples/simulator_surrogate
