@@ -56,13 +56,13 @@ error with its standard error :math:`\sigma / \sqrt{N}`, both relative to the
 integral.
 
 **Results.** The error of TCI follows the threshold, down to
-:math:`6 \cdot 10^{-11}` in 10 dimensions and :math:`3 \cdot 10^{-10}` in
-20, from 70 297 and 295 132 evaluations of :math:`f`. Monte Carlo with the
-same evaluations stays between :math:`10^{-4}` and :math:`10^{-3}`, as its
-standard error predicts. Eight nodes per variable suffice here: at the
+:math:`3 \cdot 10^{-11}` in 10 dimensions and :math:`3 \cdot 10^{-10}` in
+20, from 58 088 and 295 132 evaluations of :math:`f`. Monte Carlo with the
+same evaluations stays between :math:`7 \cdot 10^{-5}` and
+:math:`10^{-3}`, as its standard error predicts. Eight nodes per variable suffice here: at the
 tightest threshold the whole error, quadrature included, is below
 :math:`10^{-9}`. The ranks stay at 12 or below. Doubling the dimension
-multiplies the evaluations by about four.
+multiplies the evaluations by four to five.
 
 Script
 ------
@@ -82,7 +82,7 @@ Output
      d threshold  evaluations  rank  TCI error   MC error   MC sigma
     10     1e-04        12432     5    1.6e-04    8.5e-04    1.6e-03
     10     1e-07        31168     8    1.2e-07    4.1e-04    1.0e-03
-    10     1e-10        70297    11    6.0e-11    6.7e-04    6.9e-04
-    20     1e-04        47754     5    3.6e-05    1.8e-04    5.9e-04
-    20     1e-07       176700     9    5.8e-08    4.4e-04    3.1e-04
-    20     1e-10       295132    12    3.0e-10    8.6e-05    2.4e-04
+    10     1e-10        58088    11    3.4e-11    7.6e-04    7.5e-04
+    20     1e-04        47754     5    3.6e-05    7.8e-05    5.9e-04
+    20     1e-07       137310     9    5.5e-08    2.4e-04    3.5e-04
+    20     1e-10       295132    12    3.0e-10    2.1e-04    2.4e-04

@@ -174,12 +174,16 @@ variable and evaluates it only at the entries it chooses.
 
    train = tensor_ci.to_tensor_train()   # an ordinary TensorTrain
    print(train.bonds)                    # [1, 7, 7, 8, 8, 8, 8, 8, 7, 7, 1]
-   print(tensor_ci.box.n_evals)          # 163912
+   print(tensor_ci.box.n_evals)          # 156832
 
 The function receives grid indices, not coordinates: ``nodes`` maps them to
 points. The initial pivot is a configuration where the function is nonzero.
+:func:`~ttnumpy.find_pivots` searches for such configurations, and for
+configurations where an interpolation is wrong.
 :func:`~ttnumpy.add_global_pivots` adds configurations the interpolation must
-cover. :func:`~ttnumpy.recompress` lowers its ranks. See
+cover. :func:`~ttnumpy.recompress` lowers its ranks.
+:func:`~ttnumpy.elementwise` interpolates a function of tensor trains, such as
+the square root of one, entry by entry. See
 :doc:`user_guide/cross_interpolation` for how it works and where it can fail.
 
 Next step

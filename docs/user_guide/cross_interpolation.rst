@@ -47,11 +47,11 @@ TCI evaluates :math:`F` only where it decides to look:
    train = tensor_ci.to_tensor_train()
 
    print(train.bonds)              # [1, 7, 7, 8, 8, 8, 8, 8, 7, 7, 1]
-   print(tensor_ci.box.n_evals)    # 163912
+   print(tensor_ci.box.n_evals)    # 156832
 
 The train approximates :math:`F` with a largest error of
 :math:`1.4 \cdot 10^{-8}` on 10 000 random entries. It was built from
-163 912 values of :math:`F`, about one entry in 6.7 million.
+156 832 values of :math:`F`, about one entry in 7.0 million.
 
 The method is TT-SVD with one substitution. At every bond TT-SVD factorizes
 an unfolding by an SVD, which reads the whole unfolding. TCI factorizes the
@@ -233,7 +233,7 @@ SVD replaced by a cross. With fewer pivots than the ranks the form
 approximates :math:`F`. As for a matrix, its error then depends on the
 pivots. Either way the form is made of values of :math:`F`: the site tensors
 of the train in the introduction hold 7 680 of them. The run that chose
-their pivots evaluated 163 912, which is the subject of
+their pivots evaluated 156 832, which is the subject of
 :ref:`tci-algorithm`.
 
 From TCI to tensor train form
@@ -508,10 +508,15 @@ tolerance of each half-sweep is ``error_threshold`` times the largest
 modulus sampled before it: the threshold is relative.
 
 **Stopping.** The run stops after a half-sweep in which every pivot error is
-within the threshold, no rank changes and no larger modulus is sampled. It
-then reports ``converged``. A run that reaches ``max_half_sweeps`` first
-stops unconverged and logs a warning. ``max_rank`` caps the number of pivots
-at every bond. A run held back by it does not converge.
+within the threshold, no rank grows and no larger modulus is sampled. It
+then reports ``converged``. A rank that falls does not hold the run back.
+With pivot errors just below the threshold, ranks can move by one or two in
+every half-sweep. In 24 runs on exponentials of random trains on
+:math:`4^{10}` points, the largest error stayed between 0.9 and 2.1 times
+the threshold from the fourth half-sweep on while the ranks moved. A run
+that reaches ``max_half_sweeps`` first stops unconverged and logs a warning.
+``max_rank`` caps the number of pivots at every bond. A run held back by it
+does not converge.
 
 With ``return_info=True``, :func:`~ttnumpy.tci` also returns a
 :class:`~ttnumpy.TCIInfo` with the largest pivot error and the largest rank
@@ -523,8 +528,8 @@ of every half-sweep. For the run of the introduction:
        f, [16] * d, initial_pivots=[[0] * d], error_threshold=1e-8, return_info=True
    )
 
-   print(info.converged, info.num_half_sweeps_run)   # True 4
-   print(info.max_ranks)                              # (7, 8, 8, 8)
+   print(info.converged, info.num_half_sweeps_run)   # True 3
+   print(info.max_ranks)                              # (7, 8, 8)
 
 What the pivot error measures
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -570,6 +575,64 @@ anything outside the slices, in the way a training error says nothing about
 unseen data. Where the error matters, check the train on
 configurations of interest; :ref:`tci-global` puts a missed region on a
 slice.
+
+.. _tci-rook:
+
+Rook search
+~~~~~~~~~~~
+
+A 2-site update reads its whole slice. With many values per site the
+slices dominate the run: on two variables the only slice is the whole grid,
+so the run reads every entry. With ``pivot_search="rook"``, prrLU reads the
+slice one row or column at a time ([NF2025]_, Sec. 3.3). The update first
+reads the rows and columns of the slice at the pivots of its bond. Each
+pivot search then reads one more column, drawn at random. It starts at the
+largest modulus of the Schur complement on what has been read. It reads the
+column of that entry and moves to its largest modulus, then reads that row
+and does the same, until it reaches a **rook pivot**, an entry of largest
+modulus in both its row and its column. The pivot error is the largest
+modulus on the rows and columns read. Entries of the slice outside them are
+not checked, as entries outside the slices are not.
+
+On 1 024 nodes per variable:
+
+.. code-block:: python
+
+   points_2d = np.linspace(0.0, 1.0, 1024)
+
+   def g(indices):
+       return 1.0 / (1.0 + points_2d[indices[0]] ** 2 + points_2d[indices[1]] ** 2)
+
+   tensor_ci = tt.tci(g, [1024, 1024], initial_pivots=[[0, 0]], error_threshold=1e-10)
+   print(tensor_ci.box.n_evals)    # 1048576
+
+   tensor_ci = tt.tci(
+       g,
+       [1024, 1024],
+       initial_pivots=[[0, 0]],
+       error_threshold=1e-10,
+       pivot_search="rook",
+       seed=0,
+   )
+   print(tensor_ci.pivots.ranks, tensor_ci.box.n_evals)    # [1, 7, 1] 35576
+
+Both trains have ranks ``[1, 7, 1]`` and a largest error of
+:math:`8.3 \cdot 10^{-12}` on the grid. The rook search read 3.4 % of it.
+``seed`` fixes the random columns. With seeds 0 to 9 the runs read 34 576 to
+37 576 values at the same ranks and error. For the function of the
+introduction the rook search read 40 465 values instead of 156 832, with the
+same ranks and largest error.
+
+With few values per site the slices are small and the rook search saves
+little. In six runs on quantics grids of :math:`2^{16}` to :math:`2^{20}`
+points it read 0.98 to 1.15 times as many values as the full search. In the
+24 runs on :math:`4^{10}` points quoted for the stopping rule it read 0.45
+to 1.19 times as many, with errors of 1.0 to 1.9 times the threshold. Its
+work per pivot made most of these runs slower than with the full search. A
+feature
+that no slice reaches stays missed with either search: from :math:`x = 0`
+the rook search missed the bump of :ref:`tci-global` with each of the
+seeds 0 to 9. ``pivot_search="full"`` is the default.
 
 TT-SVD and TCI side by side
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -642,7 +705,7 @@ share pivots, so a run requests the same configurations many times. The
 counters of the box report this:
 
 =================  ==========================================================
-``n_evals``        calls to the function, one per distinct configuration
+``n_evals``        configurations evaluated, each distinct one once
 ``n_requests``     configurations requested, evaluated or cached
 ``n_hits``         requests served from the cache
 ``max_modulus``    largest :math:`|F|` evaluated, the scale of relative thresholds
@@ -654,6 +717,31 @@ every value sampled, which is the dominant memory of a long run. Values
 must be finite: a function that returns ``inf`` or ``nan`` stops the run
 with a ``ValueError``.
 
+A run requests the values of a whole slice at once. A function written for
+many configurations is wrapped with ``batched=True``. It receives the
+configurations of a request not yet evaluated as the rows of an integer
+array and returns one value per row. For the function of the introduction:
+
+.. code-block:: python
+
+   calls = []
+
+   def f_batched(configurations):
+       calls.append(len(configurations))
+       return 1.0 / (1.0 + (nodes[configurations] ** 2).sum(axis=1))
+
+   box = tt.BlackBox(f_batched, batched=True)
+   tensor_ci = tt.tci(box, [16] * d, initial_pivots=[[0] * d], error_threshold=1e-8)
+
+   print(tensor_ci.pivots.ranks)    # [1, 7, 7, 8, 8, 8, 8, 8, 7, 7, 1]
+   print(box.n_evals, len(calls))   # 156832 26
+
+The run is that of the introduction, with 26 calls in place of 156 832.
+:meth:`BlackBox.evaluate <ttnumpy.BlackBox.evaluate>` requests a list of
+configurations at once. :func:`~ttnumpy.interpolation.black_box.tt_as_black_box`
+wraps a tensor train in a batched box, which contracts the entries of a
+request from the cores together.
+
 Initial pivots
 ~~~~~~~~~~~~~~
 
@@ -662,6 +750,38 @@ where :math:`|F|` is large or where the structure is. Since the threshold is
 relative to the values sampled, :func:`~ttnumpy.tci` needs :math:`F` to be
 nonzero at one initial pivot at least. It raises a ``ValueError``
 otherwise.
+
+When no such configuration is known, :func:`~ttnumpy.find_pivots` searches
+for one. It evaluates :math:`F` at random configurations and climbs from
+the five with the largest :math:`|F|`. A climb visits the sites in turn and
+moves each to the value of largest :math:`|F|` with the other sites fixed,
+until a pass over the sites moves nothing. The configurations where the
+climbs end come back in decreasing order of :math:`|F|`, with their moduli,
+except those where :math:`|F|` is at or below ``error_threshold`` times the
+largest modulus sampled.
+The product of five variables vanishes wherever one of them is 0, so
+:func:`~ttnumpy.tci` refuses to start at ``[0] * 5``:
+
+.. code-block:: python
+
+   nodes = np.linspace(0.0, 1.0, 10)
+
+   def product(indices):
+       return np.prod(nodes[list(indices)])
+
+   box = tt.BlackBox(product)
+   scores, starts = tt.find_pivots(box, [10] * 5, seed=0)
+   print(scores, starts)    # [1.0] [[9, 9, 9, 9, 9]]
+   print(box.n_evals)       # 2136
+
+   tensor_ci = tt.tci(box, [10] * 5, initial_pivots=starts)
+   print(tensor_ci.pivots.ranks)    # [1, 1, 1, 1, 1, 1]
+   print(box.n_evals)               # 2429
+
+The search draws 2 000 random configurations by default, which here costs
+more evaluations than the interpolation. Passing one
+:class:`~ttnumpy.BlackBox` to both lets the interpolation reuse the values
+the search sampled.
 
 Further initial pivots seed features or symmetry sectors that one start
 would miss: :func:`~ttnumpy.tci` starts from the first and adds the others as
@@ -730,13 +850,31 @@ largest error is 0.66. The global pivot at the node nearest the centre
 raises every rank by one and brings the largest error to
 :math:`1.7 \cdot 10^{-8}`.
 
-When the location is not known, a search can supply it. Compare the train
-with the function at many points and offer the worst as a global pivot. For
-the bump, the worst of 2 000 random grid points lay next to the bump in each
-of five runs with different points. Adding it brought the largest error from
-0.66 to between :math:`1.5 \cdot 10^{-8}` and :math:`1.5 \cdot 10^{-5}`.
-The search stays separate from the interpolation, so any optimizer of
-:math:`|F - \tilde F|` can replace the random points.
+When the location is not known, :func:`~ttnumpy.find_pivots` searches for
+it. Given the form, it climbs the error :math:`|F - \tilde F|` of its train
+instead of :math:`|F|`. It returns the configurations whose error exceeds
+``error_threshold`` times the largest modulus sampled, with their errors:
+
+.. code-block:: python
+
+   tensor_ci = tt.tci(bump, [32] * 4, initial_pivots=[[0] * 4], error_threshold=1e-8)
+   errors, missed = tt.find_pivots(bump, [32] * 4, tensor_ci, error_threshold=1e-8, seed=0)
+   print(f"{errors[0]:.2f}", missed[0])    # 0.66 [22, 22, 22, 22]
+
+   tt.add_global_pivots(tensor_ci, missed, error_threshold=1e-8)
+   print(tensor_ci.pivots.ranks)    # [1, 7, 8, 7, 1]
+
+The search does not change the form. In five runs with seeds 0 to 4 it
+found the bump every time, at a cost of 2 490 to 3 041 evaluations of the
+function. Adding what it returned brought the largest error to
+:math:`1.7 \cdot 10^{-8}`. A converged train keeps errors of about
+``error_threshold`` outside its slices. A second search then still returns
+configurations, here with errors up to :math:`1.7 \cdot 10^{-8}`.
+
+The search stays separate from the interpolation. :func:`~ttnumpy.tci`
+and :func:`~ttnumpy.add_global_pivots` take configurations from any
+source, so another optimizer of :math:`|F|` or :math:`|F - \tilde F|` can
+replace it.
 
 .. _tci-refine:
 
@@ -872,6 +1010,46 @@ largest modulus. The Frobenius norm is an upper bound, at most the square
 root of the number of entries times the largest modulus: 9.8 against 0.8
 here.
 
+.. _tci-elementwise:
+
+Functions of tensor trains
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A nonlinear function of fields held as tensor trains, such as a velocity
+:math:`hu / h` or a wave speed :math:`\sqrt{h}`, has no exact form in TT
+arithmetic. :func:`~ttnumpy.elementwise` interpolates it by
+:func:`~ttnumpy.tci`. The function is called as a NumPy ufunc is, with one
+array of values per train. Each batch of values is contracted from the cores
+of the trains:
+
+.. code-block:: python
+
+   coords = np.linspace(0.0, 1.0, 1024)
+   depth = 1.0 + 0.5 * np.sin(3 * coords)[:, None] * np.cos(2 * coords)[None, :]
+   h = tt.tt_svd(depth, error=1e-12)
+   hu = tt.tt_svd(np.sin(coords[:, None] + coords[None, :]), error=1e-12)
+
+   u = tt.elementwise(
+       lambda h, hu: hu / h, [h, hu], error_threshold=1e-10, pivot_search="rook", seed=0
+   )
+   print(h.bonds, hu.bonds, u.bonds)    # [1, 2, 1] [1, 2, 1] [1, 12, 1]
+
+Inputs of bond 2 give a quotient of bond 12 with a largest error of
+:math:`6.3 \cdot 10^{-11}` on the grid. The function received 59 656 values of
+each train, 5.7 % of the grid. With the full search it receives all 1 048 576
+(:ref:`tci-rook`).
+
+The run starts from the pivots at the middle bond of each input in the form
+of :meth:`TensorCI.from_tensor_train <ttnumpy.TensorCI.from_tensor_train>`,
+which lie where the inputs have structure. Take the exponential of 1 plus a
+Gaussian of width 0.03 at 0.7 in four variables on 32 nodes, given as a train
+of bond 2. Started at the all-zero configuration, :func:`~ttnumpy.tci`
+samples only slices through 0, where the Gaussian vanishes. It returns the
+constant :math:`e`. :func:`~ttnumpy.elementwise` starts on the pivots of the
+input, which include node 22 in every variable. Its result has bonds
+``[1, 5, 5, 5, 1]`` and a largest error of :math:`1.1 \cdot 10^{-10}` on
+10 000 random entries. A train whose tensor is zero adds no start.
+
 .. _tci-cost:
 
 Accuracy and cost
@@ -890,7 +1068,7 @@ Threshold  Max rank  Evaluations  Largest error
 1e-02      2         7 680        1.4e-02
 1e-04      4         40 768       2.1e-04
 1e-06      7         105 072      2.1e-06
-1e-08      8         163 912      1.4e-08
+1e-08      8         156 832      1.4e-08
 1e-10      10        234 880      1.4e-10
 1e-12      12        339 104      6.2e-13
 =========  ========  ===========  =============
@@ -933,6 +1111,10 @@ time column.
      - :math:`O(d r^2 n^2)`
      - :math:`O(d r^2 n^2 (r + d))`
      - :math:`O(r^2 n^2)`
+   * - 2-site sweep, rook search
+     - :math:`O(d s r n)`
+     - :math:`O(d s r n (r + d))`
+     - :math:`O(s r n)`
    * - 1-site sweep
      - :math:`O(d r^2 n)`
      - :math:`O(d r^2 n (r + d))`
@@ -946,16 +1128,14 @@ time column.
      - :math:`O(h d r^2 n^2 (r + d))`
      - :math:`O(e d + d^2 r + r^2 n^2)`
 
-The memory of a run is dominated by the cache, :math:`e` values with
-:math:`d` indices each, which the returned form keeps.
+A rook search reads :math:`s` rows and columns of a slice, each of
+:math:`r n` values. The memory of a run is dominated by the cache,
+:math:`e` values with :math:`d` indices each, which the returned form keeps.
 
 The single updates, adding global pivots and the conversions between a TCI
-form and a train have costs of their own. They are listed in the source, in
-the module docstrings of ``ttnumpy/interpolation/sweeps.py`` and
-``ttnumpy/interpolation/tci.py`` and in the methods of
-:class:`~ttnumpy.TensorCI`. The first and the last also appear in
-:doc:`/api`, under :mod:`ttnumpy.interpolation.sweeps` and
-:class:`~ttnumpy.TensorCI`. The docstrings write ``n`` for the number of
+form and a train have costs of their own. They are listed in :doc:`/api`,
+under :mod:`ttnumpy.interpolation.sweeps`, :mod:`ttnumpy.interpolation.tci`
+and :class:`~ttnumpy.TensorCI`. The docstrings write ``n`` for the number of
 sites, ``d`` for the number of values per site and ``chi`` for the largest
 rank.
 
@@ -967,13 +1147,27 @@ Limitations
 - **Features the slices miss stay missed**: narrow peaks, isolated nonzero
   entries, separate symmetry sectors. The first initial pivot decides what
   the first slices see. Global pivots put the rest on a slice.
+  :func:`~ttnumpy.find_pivots` finds a feature only when a random
+  configuration lands where the error grows towards it. On :math:`2^{20}`
+  quantics points it found a peak of width :math:`10^{-3}` in five runs
+  out of five and one of width :math:`10^{-5}` in one run out of five.
+- **A search finds large errors, not the pivots that remove them.** Take
+  :math:`F = 1 + [x \ge 1/3]` on :math:`2^{20}` quantics points, started at
+  :math:`x = 0`. The train jumps at :math:`x = 1/2` instead, so its error
+  is 1 at every point of :math:`[1/3, 1/2)` and a climb stops wherever it
+  enters that interval. A global pivot is kept only at the bonds where it
+  adds rank, which for most points of the interval are the first few. The
+  configurations :func:`~ttnumpy.find_pivots` returned left the error at 1
+  in five runs out of five. A global pivot at the first wrong point, or
+  initial pivots on both sides of the jump, give the exact train.
 - **Structure that is not low-rank stays expensive.** A discontinuity along
   a surface not aligned with the axes, or noise, needs large ranks. TCI then
   samples a growing share of the tensor, up to all of it for random data.
-- **Ranks can cycle.** When pivot errors sit just below the threshold, a run
-  can keep changing ranks between half-sweeps without evaluating anything
-  new. It then stops at ``max_half_sweeps`` unconverged, with every pivot
-  error within the threshold.
+- **Ranks can move until max_half_sweeps.** When pivot errors sit just
+  below the threshold, ranks can move by one or two between half-sweeps. A
+  run in which every half-sweep raises some rank stops at
+  ``max_half_sweeps`` unconverged, with every pivot error within the
+  threshold.
   ``TCIInfo.pivot_errors`` tells such a run from one that has not reached
   the threshold.
 - **Shapes.** :func:`~ttnumpy.tci` needs two sites at least and two values

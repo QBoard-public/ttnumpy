@@ -49,15 +49,18 @@ Interpolation internals
 
 Tensor cross interpolation is implemented in the ``ttnumpy.interpolation``
 package. Its entry points, :func:`~ttnumpy.tci`,
-:func:`~ttnumpy.add_global_pivots`, :func:`~ttnumpy.recompress`,
-:func:`~ttnumpy.find_max_abs`, :class:`~ttnumpy.TensorCI`,
+:func:`~ttnumpy.add_global_pivots`, :func:`~ttnumpy.elementwise`,
+:func:`~ttnumpy.find_pivots`,
+:func:`~ttnumpy.recompress`, :func:`~ttnumpy.find_max_abs`,
+:class:`~ttnumpy.TensorCI`,
 :class:`~ttnumpy.TCIInfo` and
 :class:`~ttnumpy.BlackBox`, are re-exported from ``ttnumpy`` above. The
 modules below hold the rest: the sampler in ``black_box``, the pivot lists
 of the TCI form in ``tci_form``, the updates and sweeps in ``sweeps`` and
 the factorization that selects pivots in ``prrlu``. The ``tci`` module holds
-only the two drivers. :doc:`user_guide/cross_interpolation`
-describes the algorithm.
+the two drivers, :func:`~ttnumpy.elementwise` and
+:func:`~ttnumpy.find_pivots`.
+:doc:`user_guide/cross_interpolation` describes the algorithm.
 
 .. automodule:: ttnumpy.interpolation.black_box
    :exclude-members: BlackBox
@@ -67,6 +70,9 @@ describes the algorithm.
 
 .. automodule:: ttnumpy.interpolation.sweeps
    :exclude-members: recompress
+
+.. automodule:: ttnumpy.interpolation.tci
+   :exclude-members: TCIInfo, tci, add_global_pivots, elementwise, find_pivots
 
 .. automodule:: ttnumpy.interpolation.prrlu
 

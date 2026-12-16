@@ -39,7 +39,11 @@ import numpy as np
 
 from ttnumpy import tensor_train
 from ttnumpy.interpolation import prrlu
-from ttnumpy.interpolation.black_box import BlackBox, tt_as_black_box
+from ttnumpy.interpolation.black_box import (
+    BlackBox,
+    _prefix_products,
+    tt_as_black_box,
+)
 
 #: A configuration of some contiguous run of sites, one index per site.
 MultiIndex = Tuple[int, ...]
@@ -290,12 +294,7 @@ def _outside(indices: Sequence[MultiIndex], dims: Sequence[int]) -> bool:
 
 
 def _validate(dims: Tuple[int, ...], pivots: PivotLists) -> None:
-    """Check that ``pivots`` index a tensor train of shape ``dims``.
-
-    Raises:
-        ValueError: If dims does not give one dimension per site, if there are
-            fewer than two sites, or if a pivot lies outside dims.
-    """
+    """Reject ``pivots`` that do not index a tensor train of shape ``dims``."""
     if len(dims) != pivots.n_sites:
         raise ValueError(
             f"dims must give one dimension per site; got {len(dims)} "
@@ -535,17 +534,6 @@ class TensorCI:
         return f"{type(self).__name__}(dims={self._dims}, ranks={self._pivots.ranks})"
 
 
-def _prefix_products(
-    cores: Sequence[np.ndarray], prefixes: Sequence[MultiIndex]
-) -> np.ndarray:
-    """Products of ``cores`` at each prefix, one row per prefix."""
-    sites = np.array(prefixes, dtype=int).reshape(len(prefixes), len(cores))
-    products = np.ones((len(prefixes), 1, 1))
-    for site, core in enumerate(cores):
-        products = products @ core[:, sites[:, site], :].transpose(1, 0, 2)
-    return products[:, 0, :]
-
-
 def _suffix_products(
     cores: Sequence[np.ndarray], suffixes: Sequence[MultiIndex]
 ) -> np.ndarray:
@@ -592,7 +580,9 @@ def find_max_abs(train: tensor_train.TensorTrain) -> Tuple[complex, List[int]]:
         index = [0] * train.n_cores
         return train.get_element(index), index
     best_index = list(largest)
-    best = train.get_element(best_index)
+    # computed as tt_as_black_box computes it, so that the bound on
+    # from_tensor_train(train).box.max_modulus holds to the last bit
+    best = _prefix_products(cores, [largest])[0, 0].item()
     for site, core in enumerate(cores):
         rows, columns = pivots.left(site), pivots.right(site + 1)
         left = _prefix_products(cores[:site], rows)

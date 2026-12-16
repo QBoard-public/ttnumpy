@@ -8,7 +8,7 @@ against the train it wraps.
 """
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.testing as npt
@@ -128,6 +128,88 @@ class TestSample(unittest.TestCase):
         self.assertEqual(box.n_requests, 12)
         self.assertEqual(box.n_evals, 6)
 
+    def test_numpy_integer_multi_indices_reach_the_function_as_python_ints(self):
+        spy = _spy()
+        box = black_box.BlackBox(spy)
+
+        box.sample([np.array([1])], [np.array([2, 3])])
+
+        received = spy.call_args.args[0]
+        self.assertEqual(received, (1, 2, 3))
+        for index in received:
+            self.assertIsInstance(index, int)
+            self.assertNotIsInstance(index, np.integer)
+
+    def test_evaluate_returns_one_value_per_configuration_in_order(self):
+        box = black_box.BlackBox(
+            lambda indices: float("".join(str(index) for index in indices))
+        )
+
+        values = box.evaluate([(1, 2), (0, 3), (1, 2)])
+
+        npt.assert_array_equal(values, [12.0, 3.0, 12.0])
+        self.assertEqual(box.n_requests, 3)
+        self.assertEqual(box.n_evals, 2)
+
+    def test_evaluate_refuses_non_integer_indices(self):
+        spy = _spy()
+        box = black_box.BlackBox(spy)
+
+        with self.assertRaises(TypeError):
+            box.evaluate([(0, 1), (0, 2.5)])
+        spy.assert_not_called()
+
+
+def _digits(configurations: np.ndarray) -> np.ndarray:
+    """The configurations read as decimal numbers, one per row."""
+    return configurations @ 10 ** np.arange(configurations.shape[1])[::-1] * 1.0
+
+
+class TestBatched(unittest.TestCase):
+    """A batched function is called once per request, with what is not cached."""
+
+    def test_one_call_with_the_configurations_not_yet_evaluated(self):
+        spy = Mock(side_effect=_digits)
+        box = black_box.BlackBox(spy, batched=True)
+
+        box.sample([(1,), (2,)], [(3,), (4,)])
+        box.evaluate([(2, 4), (5, 6), (5, 6), (1, 3)])
+        box.sample([(1,)], [(3,), (4,)])
+
+        self.assertEqual(spy.call_count, 2)
+        first, second = (call.args[0] for call in spy.call_args_list)
+        npt.assert_array_equal(first, [[1, 3], [1, 4], [2, 3], [2, 4]])
+        npt.assert_array_equal(second, [[5, 6]])
+        self.assertTrue(np.issubdtype(second.dtype, np.integer))
+        self.assertEqual((box.n_evals, box.n_requests), (5, 10))
+
+    def test_gives_the_values_of_the_same_function_unbatched(self):
+        rows, columns = [(0,), (3,), (1,)], [(2, 0), (1, 4)]
+        plain = black_box.BlackBox(lambda indices: _digits(np.array([indices]))[0])
+        batched = black_box.BlackBox(_digits, batched=True)
+
+        npt.assert_array_equal(
+            batched.sample(rows, columns), plain.sample(rows, columns)
+        )
+        self.assertEqual(batched(np.array([3, 1, 4])), 314.0)
+        self.assertEqual(batched.max_modulus, 320.0)
+
+    def test_a_result_of_another_shape_is_refused_and_not_cached(self):
+        box = black_box.BlackBox(lambda configurations: np.ones(2), batched=True)
+
+        with self.assertRaises(ValueError):
+            box.evaluate([(0,), (1,), (2,)])
+        self.assertEqual(box.n_evals, 0)
+
+    def test_non_finite_values_are_refused_and_not_cached(self):
+        box = black_box.BlackBox(
+            lambda configurations: np.array([1.0, np.nan, 2.0]), batched=True
+        )
+
+        with self.assertRaisesRegex(ValueError, r"\(4,\)"):
+            box.evaluate([(3,), (4,), (5,)])
+        self.assertEqual((box.n_evals, box.max_modulus), (0, 0.0))
+
 
 class TestTensorTrainAdapter(unittest.TestCase):
     """A tensor train is a valid black box, which makes it a test oracle."""
@@ -150,6 +232,26 @@ class TestTensorTrainAdapter(unittest.TestCase):
         box = black_box.tt_as_black_box(train)
 
         npt.assert_allclose(box(np.array([1, 2, 3])), box([1, 2, 3]), rtol=RTOL)
+
+    def test_samples_a_block_from_the_cores(self):
+        """The block is contracted from the cores, without get_element."""
+        for dtype in (float, complex):
+            with self.subTest(dtype=dtype.__name__):
+                train = tensor_train.rand(self.DIMS, ranks=3, seed=2)
+                if dtype is complex:
+                    train = tensor_train.TensorTrain(
+                        [core + 0.5j * core[::-1] for core in train.cores]
+                    )
+                full = train.get_full_tensor().reshape(2, 12)
+
+                with patch.object(
+                    tensor_train.TensorTrain, "get_element", side_effect=AssertionError
+                ):
+                    box = black_box.tt_as_black_box(train)
+                    matrix = box.sample([(0,), (1,)], list(np.ndindex(3, 4)))
+
+                npt.assert_allclose(matrix, full, rtol=RTOL)
+                self.assertEqual(box.n_evals, 24)
 
     def test_rejects_a_tensor_train_matrix(self):
         matrix_train = tensor_train.eye([2, 2])
