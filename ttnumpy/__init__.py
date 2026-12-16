@@ -8,7 +8,13 @@ __version__ = "0.3.0"
 from . import interpolation, solvers, tensor_train, utils
 from .interpolation.black_box import BlackBox
 from .interpolation.sweeps import recompress
-from .interpolation.tci import TCIInfo, add_global_pivots, tci
+from .interpolation.tci import (
+    TCIInfo,
+    add_global_pivots,
+    elementwise,
+    find_pivots,
+    tci,
+)
 from .interpolation.tci_form import TensorCI, find_max_abs
 from .solvers import (
     LocalSolver,
@@ -60,7 +66,9 @@ __all__ = [
     "TCIInfo",
     "TensorCI",
     "add_global_pivots",
+    "elementwise",
     "find_max_abs",
+    "find_pivots",
     "recompress",
     "tci",
     "utils",

@@ -23,6 +23,47 @@ minor release may change the API.
   candidate too, so the modulus is at least `box.max_modulus` of that form.
   The modulus of the entry is a lower bound for the largest modulus of the
   train.
+- `find_pivots`: a search for configurations where `|F|` is large, to start
+  `tci` from, or, given a TCI form, where the error of its train is large,
+  to pass to `add_global_pivots`. It evaluates `F` at random configurations
+  and climbs from the best five, one site at a time. It returns the end
+  points whose score exceeds `error_threshold` times the largest modulus
+  sampled, with their scores. `tci` and `add_global_pivots` do not call it.
+  On the narrow bump of the user guide it found the bump in 20 runs out of
+  20 with different seeds. A jump misplaced by the train is found but not
+  fixed by the configurations it returns.
+- `BlackBox(element_function, batched=True)`: the function takes an integer
+  array of shape `(m, n_sites)` with one configuration per row and returns
+  the `m` values. It is called once per request, with the configurations of the
+  request not yet evaluated. A batched version of the user guide's
+  introduction runs with 26 calls in place of 156 832.
+- `BlackBox.evaluate`: the values at a list of configurations, one request
+  each. `tci`, `add_global_pivots` and `find_pivots` request their
+  configurations through it.
+- `pivot_search="rook"` with `seed` on `tci` and `add_global_pivots`.
+  `sweeps.two_site_update` takes `pivot_search` with `rng`. The 2-site update
+  then reads whole rows and columns of its slice as a rook search reaches
+  them, plus one random column per pivot, instead of the whole slice. The
+  pivot error covers only the rows and columns read. `"full"` stays the
+  default. On two variables of 1024 nodes the user guide's example read
+  35 576 of the 1 048 576 values at the same ranks and error. For the
+  function of the guide's introduction it read 23–31% of the values of the
+  full search at thresholds 1e-4 to 1e-12, with the same ranks and error.
+  `tci` of the shallow-water depth in two cores through `tt_as_black_box`
+  read 5–19% of the values and took 0.027 s instead of 0.61 s on
+  1024 x 1024 points. On quantics grids and on 4^10 points it read
+  0.45–1.19 times as many values and took longer in most runs.
+- `prrlu.rook_prrlu`: prrLU with rook pivoting on a matrix read through a
+  function of row and column indices, one whole row or column at a time.
+- `elementwise`: `tci` of a function of tensor trains, entry by entry. The
+  function is called as a NumPy ufunc is, with one array of values per train,
+  contracted from the cores of the trains. The run starts from the pivots at
+  the middle bond of each train in the form of `TensorCI.from_tensor_train`.
+  For `hu / h` on 1024 x 1024 points in two cores with rook search, the
+  function received 5.7% of the grid. The user guide's exponential of a
+  narrow Gaussian in four variables, which `tci` from the all-zero
+  configuration returns as a constant, comes out with a largest error of
+  1.1e-10 on 10 000 random entries.
 - `utils.randomized_dot`: the left-orthonormal cores of the matrix product of
   two tensor trains on a random sketch, computed from the cores of the two
   trains. The cores of the product are not formed.
@@ -52,6 +93,20 @@ minor release may change the API.
   rows than columns through its transpose. LAPACK `gesdd` takes up to 2-8 times
   longer on such a matrix than on its transpose. `truncate`,
   `compress_svd` and the arithmetic with `truncate=True` use these sweeps.
+- `tt_as_black_box` returns a batched box, which contracts the entries of a
+  request from the cores together instead of calling `get_element` for each.
+  `tci` of a train of the shallow-water depth through it takes 5.9–8.4 times
+  less time: 0.24 s to 0.029 s on 256 x 256 points in two cores, 3.98 s to
+  0.61 s on 1024 x 1024, 0.18–0.32 s to 0.023–0.043 s in QTT format.
+  `BlackBox` checks and caches the values of a request together. With a
+  function of one configuration, `tci` takes 8–21% less time on two cores of
+  256–1024 points and on 16 sites of 10 points. In QTT format, where the
+  function's own `get_element` takes most of the time, the change is within
+  5%.
+- `tci` and `add_global_pivots` stop after a half-sweep in which no rank
+  grows. Before, every rank had to stay the same. With pivot errors just
+  below the threshold the ranks could move by one or two in every
+  half-sweep until `max_half_sweeps`.
 
 ## [0.3.0] - 2026-11-18
 

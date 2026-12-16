@@ -133,6 +133,37 @@ class TestTwoSiteUpdate(unittest.TestCase):
 
         self.assertEqual(box.n_requests - n_requests, entries)
 
+    def test_a_rook_search_reads_part_of_a_wide_slice(self):
+        """From rank-one neighbours the slice is 100 by 100."""
+        dims = (3, 100, 100, 3)
+        outer, inner = np.linspace(0.0, 1.0, 3), np.linspace(0.0, 1.0, 100)
+
+        def function(idx) -> float:
+            return 1.0 / (
+                1.0 + outer[idx[0]] + inner[idx[1]] + inner[idx[2]] + outer[idx[3]]
+            )
+
+        updates = {}
+        for search in ("full", "rook"):
+            box = black_box.BlackBox(function)
+            tensor_ci = _tensor_ci(box, [0, 0, 0, 0], dims=dims)
+            update = sweeps.two_site_update(
+                tensor_ci, 2, 1e-10, pivot_search=search, rng=np.random.default_rng(0)
+            )
+            updates[search] = (update, box.n_evals)
+
+        self.assertEqual(updates["full"][1], 100**2)
+        self.assertEqual(updates["rook"][0].rank, updates["full"][0].rank)
+        self.assertLess(updates["rook"][0].pivot_error, 1e-10)
+        self.assertLess(updates["rook"][1], 100**2 / 4)
+
+    def test_rejects_an_unknown_pivot_search_before_sampling(self):
+        box = dense_box(np.ones(DIMS))
+        tensor_ci = _tensor_ci(box, self.CONFIGURATION)
+        with self.assertRaises(ValueError):
+            sweeps.two_site_update(tensor_ci, 2, pivot_search="partial")
+        self.assertEqual(box.n_requests, 0)
+
     def test_rejects_a_bond_without_two_free_sites_before_sampling(self):
         box = dense_box(np.ones(DIMS))
         tensor_ci = _tensor_ci(box, self.CONFIGURATION)

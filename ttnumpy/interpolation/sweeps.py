@@ -28,6 +28,10 @@ Cost, for ``n`` sites of dimension ``d`` and largest rank ``chi``:
 
 - 2-site update: up to ``chi^2 d^2`` requests to the sampler,
   ``O(chi^3 d^2)`` for the factorization, ``O(chi^2 d^2)`` memory.
+- 2-site update with rook search: ``chi d`` requests per row or column of
+  the slice sampled. It samples those at the pivots of the bond, then one
+  random column per pivot search and those its searches reach. For ``s``
+  rows and columns sampled, ``O(s chi^2 d)`` time and ``O(s chi d)`` memory.
 - 1-site update: ``chi^2 d`` requests, ``O(chi^3 d)`` time, ``O(chi^2 d)``
   memory.
 - 0-site update: ``chi^2`` requests, ``O(chi^3)`` time, ``O(chi^2)`` memory.
@@ -43,7 +47,7 @@ Reference:
 
 import logging
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Literal, Optional, Sequence
 
 import numpy as np
 
@@ -79,6 +83,20 @@ def _bond_update(
     A factorization that selects none leaves the pivots untouched.
     """
     factorization = prrlu.prrlu(matrix, tolerance=tolerance, max_rank=max_rank)
+    return _replace_bond_pivots(tensor_ci, bond, factorization, rows, columns)
+
+
+def _replace_bond_pivots(
+    tensor_ci: tci_form.TensorCI,
+    bond: int,
+    factorization: prrlu.PrrLuResult,
+    rows: Sequence[tci_form.MultiIndex],
+    columns: Sequence[tci_form.MultiIndex],
+) -> BondUpdate:
+    """Replace the pivots at ``bond`` by those ``factorization`` selected.
+
+    A factorization that selects none leaves the pivots untouched.
+    """
     if factorization.rank:
         tensor_ci.pivots.replace(
             bond,
@@ -90,40 +108,92 @@ def _bond_update(
     )
 
 
+#: How a 2-site update searches its slice for pivots. ``"full"`` samples the
+#: whole slice. ``"rook"`` samples whole rows and columns of it as a rook
+#: search reaches them.
+PivotSearch = Literal["full", "rook"]
+
+
+def _check_pivot_search(pivot_search: str) -> None:
+    """Reject a pivot search other than ``"full"`` and ``"rook"``."""
+    if pivot_search not in ("full", "rook"):
+        raise ValueError(
+            f"pivot_search must be 'full' or 'rook'; got {pivot_search!r}."
+        )
+
+
 def two_site_update(
     tensor_ci: tci_form.TensorCI,
     bond: int,
     tolerance: float = 0.0,
     max_rank: Optional[int] = None,
+    pivot_search: PivotSearch = "full",
+    rng: Optional[np.random.Generator] = None,
 ) -> BondUpdate:
     """2-site update of the pivots at ``bond``, in place.
 
     The new pivots extend those of bonds ``bond - 1`` and ``bond + 1``. A
     factorization that keeps no pivots leaves them untouched.
 
+    With ``pivot_search="rook"`` the slice is factorized by
+    :func:`~ttnumpy.interpolation.prrlu.rook_prrlu`. It samples the rows and
+    columns of the slice at the pivots of ``bond``, one random column per
+    pivot search and the rows and columns its searches reach.
+
     Args:
         tensor_ci: Tensor in TCI form to update.
         bond: Bond to update, in ``1 .. n_sites - 1``.
         tolerance: Absolute threshold passed to the factorization.
         max_rank: Upper bound on the number of pivots kept.
+        pivot_search: ``"full"`` or ``"rook"``.
+        rng: Generator of the random columns of the rook search. ``None``
+            creates one with :func:`numpy.random.default_rng`.
 
     Raises:
-        ValueError: If bond is outside ``1 .. n_sites - 1``.
+        ValueError: If bond is outside ``1 .. n_sites - 1`` or pivot_search
+            is neither ``"full"`` nor ``"rook"``.
 
     Returns:
         BondUpdate: The rank kept and the pivot error left on the two-site
-        slice. While bonds ``bond - 1`` and ``bond + 1`` are nested with their
-        own neighbours, it is the error of the tensor train on the slice.
+        slice, or with ``"rook"`` on the rows and columns of it sampled. While
+        bonds ``bond - 1`` and ``bond + 1`` are nested with their own
+        neighbours, it is the error of the tensor train there.
     """
     pivots, dims = tensor_ci.pivots, tensor_ci.dims
     if not 1 <= bond <= pivots.n_sites - 1:
         raise ValueError(
             f"a 2-site update needs a bond in 1..{pivots.n_sites - 1}; got {bond}."
         )
+    _check_pivot_search(pivot_search)
     rows = tci_form.append_site(pivots.left(bond - 1), dims[bond - 1])
     columns = tci_form.prepend_site(pivots.right(bond + 1), dims[bond])
-    matrix = tensor_ci.box.sample(rows, columns)
-    return _bond_update(tensor_ci, bond, matrix, rows, columns, tolerance, max_rank)
+    if pivot_search == "full":
+        matrix = tensor_ci.box.sample(rows, columns)
+        return _bond_update(tensor_ci, bond, matrix, rows, columns, tolerance, max_rank)
+
+    row_positions = {row: position for position, row in enumerate(rows)}
+    column_positions = {column: position for position, column in enumerate(columns)}
+    factorization = prrlu.rook_prrlu(
+        lambda row_indices, column_indices: tensor_ci.box.sample(
+            [rows[index] for index in row_indices],
+            [columns[index] for index in column_indices],
+        ),
+        (len(rows), len(columns)),
+        tolerance=tolerance,
+        max_rank=max_rank,
+        # pivots of bond that are not nested with its neighbours lie outside
+        # the slice and give no start
+        start_rows=[
+            row_positions[row] for row in pivots.left(bond) if row in row_positions
+        ],
+        start_columns=[
+            column_positions[column]
+            for column in pivots.right(bond)
+            if column in column_positions
+        ],
+        rng=rng,
+    )
+    return _replace_bond_pivots(tensor_ci, bond, factorization, rows, columns)
 
 
 def one_site_update(
@@ -239,12 +309,7 @@ def _insert_pivots(
 
 
 def _check_threshold(error_threshold: float, max_rank: Optional[int]) -> None:
-    """Reject an error threshold or rank bound that no sweep can use.
-
-    Raises:
-        ValueError: If error_threshold is negative or NaN, or max_rank is not
-            positive.
-    """
+    """Reject a negative or NaN error threshold and a max_rank below 1."""
     if error_threshold < 0.0 or np.isnan(error_threshold):
         raise ValueError(
             f"error_threshold must be non-negative; got {error_threshold}."

@@ -39,8 +39,10 @@ GitVerse names `master`.
 - **Tensor cross interpolation.** `tci` builds a tensor train from a function
   of indices, evaluating only a small part of the tensor. `add_global_pivots`
   adds configurations the interpolation must cover. `recompress` lowers its
-  ranks. `find_max_abs` finds an entry of large modulus in a tensor train
-  from its TCI form.
+  ranks. `find_pivots` searches for initial pivots and for configurations
+  where an interpolation is wrong. `find_max_abs` finds an entry of large
+  modulus in a tensor train from its TCI form. `elementwise` interpolates a
+  function of tensor trains, entry by entry.
 
 ## Installation
 
@@ -177,8 +179,9 @@ environments, the local solves and the stopping machinery. All three are
 re-exported from the top level, so `tt.mals(...)` reaches them directly.
 
 `ttnumpy.interpolation` contains tensor cross interpolation: `tci`,
-`add_global_pivots`, `recompress`, `find_max_abs`, `TensorCI`, `TCIInfo` and
-`BlackBox`, all re-exported from the top level.
+`add_global_pivots`, `elementwise`, `find_pivots`, `recompress`,
+`find_max_abs`, `TensorCI`, `TCIInfo` and `BlackBox`, all re-exported from the
+top level.
 
 `ttnumpy.utils` contains lower-level helpers for tensor norms,
 orthonormalization and SVD-based truncation.
