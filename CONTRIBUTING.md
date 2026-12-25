@@ -3,8 +3,8 @@
 Thank you for your time and interest in contributing to this project.
 TTNumPy is a tensor-train toolbox for numerical linear algebra: a `TensorTrain`
 container for the TT and TTM formats, constructors and quantization, exact
-arithmetic with controlled rounding, and the ALS, MALS and AMEn solvers for
-linear systems in tensor-train format.
+arithmetic with controlled rounding, the ALS, MALS and AMEn solvers for linear
+systems and an AMEn eigensolver, all in tensor-train format.
 
 We welcome all contributions including:
 

@@ -5,10 +5,23 @@ All notable changes to TTNumPy are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0.0 a
 minor release may change the API.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-25
 
 ### Added
 
+- `amen_eig`: the lowest or highest eigenpairs of an operator in TTM format,
+  several at a time. The eigenvectors share all cores but one. AMEn
+  enrichment adapts the bond dimensions. `hermitian=True` checks the operator
+  and returns real eigenvalues and orthonormal eigenvectors. The default takes
+  any square operator, orders the eigenvalues by their real parts and returns
+  them complex. The run stops when the eigenvalues have settled. As in the
+  linear solvers it counts as converged only if the residuals are within
+  `residual_tol`, here relative to `||A||_F` over the square root of the size
+  of `A`. `EigenInfo` reports the changes between sweeps, the residuals, the
+  bond dimensions and the stop reason. On the Laplacian with a Newton
+  potential in 10 dimensions with 128 points each, one state settled in two
+  sweeps. The new page "Eigenvalue problems" of the user guide describes the
+  method, its parameters and its limits.
 - `kron`: the Kronecker product of two tensor trains, TT or TTM. Its cores
   are copies of the cores of the first factor followed by those of the
   second. `kron(a, b).matricize()` equals
@@ -67,6 +80,9 @@ minor release may change the API.
 - `utils.randomized_dot`: the left-orthonormal cores of the matrix product of
   two tensor trains on a random sketch, computed from the cores of the two
   trains. The cores of the product are not formed.
+- The worked example "Critical Ising chain": the four lowest eigenpairs of the
+  transverse-field Ising chain on 10, 20 and 50 sites by `amen_eig`, checked
+  against the exact levels and the parities of the states.
 - The worked example "Variable-coefficient operator": `diag(c) @ L` on
   4096 x 4096 points and its product with a grid function, both by `dot` with
   `method="randomized"`. `max_rank` is doubled while a bond of the result

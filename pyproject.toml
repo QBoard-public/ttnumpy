@@ -19,6 +19,7 @@ keywords = [
   "tensor networks",
   "low-rank",
   "numerical linear algebra",
+  "eigenvalue problems",
   "cross interpolation",
   "TCI",
   "ALS",

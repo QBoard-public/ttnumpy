@@ -3,7 +3,7 @@
 
 """Public tensor-train API for TTNumPy."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from . import interpolation, solvers, tensor_train, utils
 from .interpolation.black_box import BlackBox
@@ -26,6 +26,7 @@ from .solvers import (
 
 from .solvers.als import als
 from .solvers.amen import amen
+from .solvers.amen_eig import EigenInfo, amen_eig
 from .solvers.mals import mals
 from .tensor_train import (
     TensorTrain,
@@ -54,11 +55,13 @@ __all__ = [
     "zeros",
     "solvers",
     "SolverInfo",
+    "EigenInfo",
     "StopReason",
     "LocalSolver",
     "TruncationMode",
     "als",
     "amen",
+    "amen_eig",
     "mals",
     "relative_residual",
     "interpolation",

@@ -223,6 +223,8 @@ carries no convergence guarantee for such cases (section 4.3 of [OD2012]_
 discusses restarts, and residual-enriched methods such as AMEn address it
 systematically).
 
+.. _amen-solver:
+
 AMEn linear solver
 ------------------
 
