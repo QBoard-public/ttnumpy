@@ -10,8 +10,8 @@ Tensor trains, solvers and interpolation
 ----------------------------------------
 
 The public surface: the :class:`~ttnumpy.TensorTrain` container, the
-constructors, the three linear solvers, tensor cross interpolation and the
-types they report with.
+constructors, the three linear solvers, the eigensolver, tensor cross
+interpolation and the types they report with.
 
 .. automodule:: ttnumpy
    :members:
@@ -35,12 +35,14 @@ Solver internals
 
 .. py:module:: ttnumpy.solvers
 
-The three solvers are implemented in the ``ttnumpy.solvers``
-package — one module per method (``als``, ``mals``, ``amen``) over a shared
+The solvers are implemented in the ``ttnumpy.solvers``
+package — one module per method (``als``, ``mals``, ``amen`` for linear systems,
+``amen_eig`` for eigenvalue problems) over a shared
 ``common`` module holding the environments, the local solves and the
 stopping machinery — and are re-exported from ``ttnumpy`` above.
 Two-site and one-site local systems live in ``two_site`` and ``one_site``
-respectively.
+respectively. :doc:`user_guide/linear_systems` and
+:doc:`user_guide/eigenvalue_problems` describe the algorithms.
 
 Interpolation internals
 -----------------------

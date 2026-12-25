@@ -40,9 +40,12 @@ class StopReason(str, Enum):
     JSON serialization keep working with the plain value.
     """
 
-    #: The relative residual reached ``residual_tol``.
+    #: The relative residual reached ``residual_tol``. In an eigensolver, those
+    #: of all eigenpairs, after the eigenvalues settled.
     CONVERGED = "converged"
-    #: A sweep improved the residual by less than ``stagnation_factor``.
+    #: A sweep improved the residual by less than ``stagnation_factor``. In an
+    #: eigensolver, the eigenvalues settled and ``residual_tol`` was missed or
+    #: not given.
     STAGNATED = "stagnated"
     #: All ``max_sweeps`` sweeps were run.
     MAX_SWEEPS = "max_sweeps"

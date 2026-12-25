@@ -6,7 +6,8 @@
 
 TTNumPy provides tools for solving optimization problems in the tensor-train
 formalism. Problems that this formalism handles efficiently include systems of
-linear equations, black-box function interpolation and numerical integration.
+linear equations, eigenvalue problems, black-box function interpolation and
+numerical integration.
 
 The library works with tensor trains (TT) and tensor train matrices (TTM),
 known in the physics literature as matrix product states and matrix product
@@ -36,6 +37,9 @@ GitVerse names `master`.
   form, which turns a grid of $2^n$ points into $n$ cores of mode size 2.
 - **Linear solvers.** ALS, MALS and AMEn for $Ax = b$ in TT format, sharing
   environments, local solvers and stopping criteria.
+- **Eigensolver.** `amen_eig` computes several of the lowest or highest
+  eigenpairs of an operator in TTM format, Hermitian or not, with
+  eigenvectors in TT format.
 - **Tensor cross interpolation.** `tci` builds a tensor train from a function
   of indices, evaluating only a small part of the tensor. `add_global_pivots`
   adds configurations the interpolation must cover. `recompress` lowers its
@@ -174,9 +178,9 @@ constructors `tt_svd`, `ones`, `zeros`, `eye`, `rand` and `canonical_tt`
 and the functions `kron` and `diag`.
 
 `ttnumpy.solvers` contains the iterative solvers: one module per method
-(`als`, `mals`, `amen`) over a shared `common` module holding the
-environments, the local solves and the stopping machinery. All three are
-re-exported from the top level, so `tt.mals(...)` reaches them directly.
+(`als`, `mals`, `amen` for linear systems, `amen_eig` for eigenvalue problems)
+over a shared `common` module holding the environments, the local solves and
+the stopping machinery. All four are re-exported from the top level, so `tt.mals(...)` reaches them directly.
 
 `ttnumpy.interpolation` contains tensor cross interpolation: `tci`,
 `add_global_pivots`, `elementwise`, `find_pivots`, `recompress`,

@@ -11,6 +11,7 @@ one of them.
    :maxdepth: 1
 
    examples/ghz_state
+   examples/ising_chain
    examples/poisson_2d
    examples/variable_coefficient_operator
    examples/parametric_diffusion

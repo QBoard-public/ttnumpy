@@ -152,6 +152,34 @@ See :doc:`user_guide/linear_systems` for how the solvers work, how to choose
 between them, and :mod:`ttnumpy.solvers` for the full list of
 options.
 
+Computing eigenvalues
+---------------------
+:func:`~ttnumpy.amen_eig` computes the lowest or highest eigenpairs of an
+operator, with every eigenvector as a :class:`~ttnumpy.TensorTrain`.
+
+.. code-block:: python
+
+   import numpy as np
+   from ttnumpy import TensorTrain, amen_eig
+
+   # Ising chain of 20 spins in a transverse field: -sum Z Z - 2 sum X
+   one, X, Z = np.eye(2), np.array([[0.0, 1.0], [1.0, 0.0]]), np.diag([1.0, -1.0])
+   core = np.zeros((3, 2, 2, 3))
+   core[0, :, :, 0] = core[2, :, :, 2] = one
+   core[0, :, :, 1], core[1, :, :, 2] = -Z, Z
+   core[0, :, :, 2] = -2 * X
+   H = TensorTrain([core[:1]] + [core] * 18 + [core[:, :, :, 2:]])
+
+   values, vectors, info = amen_eig(
+       H, 2, hermitian=True, residual_tol=1e-5, return_info=True, seed=0
+   )
+   print(values)              # [-42.41020731 -40.36982701]
+   print(info.stop_reason)    # converged
+
+``hermitian=True`` is for symmetric and Hermitian operators. The default
+accepts any square operator. See :doc:`user_guide/eigenvalue_problems` for how
+the solver works, how to check a result and how it can miss the lowest state.
+
 Interpolating a function
 ------------------------
 A function that can be evaluated entry by entry, but whose full tensor is too

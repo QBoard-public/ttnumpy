@@ -4,8 +4,8 @@ TTNumPy documentation
 **TTNumPy** is a tensor-train toolbox for numerical linear algebra. It
 provides tools for solving optimization problems in the tensor-train
 formalism. Problems that this formalism handles efficiently include systems
-of linear equations, black-box function interpolation and numerical
-integration.
+of linear equations, eigenvalue problems, black-box function interpolation and
+numerical integration.
 
 The library works with tensor trains (TT) and tensor train matrices (TTM),
 known in the physics literature as matrix product states and matrix product
@@ -27,6 +27,9 @@ other runtime dependencies.
   mode size 2.
 - **Linear solvers.** ALS, MALS and AMEn for :math:`A x = b` in TT format,
   sharing environments, local solvers and stopping criteria.
+- **Eigensolver.** ``amen_eig`` computes several of the lowest or highest
+  eigenpairs of an operator in TTM format, Hermitian or not, with
+  eigenvectors in TT format.
 - **Tensor cross interpolation.** ``tci`` builds a tensor train from a
   function of indices, evaluating only a small part of the tensor.
   ``add_global_pivots`` adds configurations the interpolation must cover.

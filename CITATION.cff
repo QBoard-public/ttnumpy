@@ -2,16 +2,16 @@ cff-version: 1.2.0
 message: "If you use TTNumPy in your research, please cite it as below."
 type: software
 title: "TTNumPy: tensor-train toolbox for numerical linear algebra"
-version: 0.3.0
-date-released: 2026-11-18
+version: 0.4.0
+date-released: 2026-12-25
 license: AGPL-3.0-or-later
 repository-code: "https://github.com/QBoard-public/ttnumpy"
 url: "https://qboard-public.github.io/ttnumpy/"
 abstract: >-
   TTNumPy is a Python library for numerical linear algebra in the
   tensor-train format: TT and TTM containers, TT-SVD and rounding,
-  quantized tensor trains, the ALS, MALS and AMEn linear solvers and
-  tensor cross interpolation.
+  quantized tensor trains, the ALS, MALS and AMEn linear solvers, an AMEn
+  eigensolver and tensor cross interpolation.
 keywords:
   - tensor train
   - TT
@@ -21,6 +21,7 @@ keywords:
   - tensor networks
   - low-rank
   - numerical linear algebra
+  - eigenvalue problems
   - cross interpolation
   - TCI
   - ALS
